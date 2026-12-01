@@ -1,6 +1,7 @@
 """Clean an animation: remove the frames, the frame records and an interrupted encode's movie."""
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
@@ -18,9 +19,9 @@ def stale_files(directory: Path, pattern: re.Pattern[str]) -> list[Path]:
     )
 
 
-def remove(root: Path, path: Path) -> None:
+def remove(root: Path, path: Path, removal: Callable[[Path], None]) -> None:
     try:
-        (root / path).unlink()
+        removal(root / path)
     except OSError as error:
         raise GstudioError(f"cannot remove {path}: {error.strerror or error}") from error
 
@@ -29,10 +30,7 @@ def remove_if_empty(root: Path, directory: Path) -> None:
     target = root / directory
     if target.is_symlink() or not target.is_dir() or any(target.iterdir()):
         return
-    try:
-        target.rmdir()
-    except OSError as error:
-        raise GstudioError(f"cannot remove {directory}: {error.strerror or error}") from error
+    remove(root, directory, Path.rmdir)
 
 
 def clean(root: Path, name: str, out: TextIO) -> None:
@@ -47,7 +45,7 @@ def clean(root: Path, name: str, out: TextIO) -> None:
     removed = 0
     for directory, pattern in targets:
         for entry in stale_files(root / directory, pattern):
-            remove(root, directory / entry.name)
+            remove(root, directory / entry.name, Path.unlink)
             removed += 1
     remove_if_empty(root, renders / "frames")
     print(f"{name}: removed {removed} files", file=out)

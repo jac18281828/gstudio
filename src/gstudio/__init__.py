@@ -8,7 +8,7 @@ Run from a project's root, which holds anims/NAME/ with two files:
               included and no Display, plus the dialect below
   anim.json   the frame rate, the length and the named values that move over time
 
-For each frame the command writes build/frames/NAME_fNNNN.rib, a Display line, a
+For each frame render writes build/frames/NAME_fNNNN.rib, a Display line, a
 "# renderer RENDERER" line and the rendered template, and has gman render it to
 renders/NAME/frames/NAME_fNNNN.png. Frames number from 1 and pad to four digits, or to the width
 of the frame count if wider. After every frame exists it writes renders/NAME/NAME_vNNN.mp4, the

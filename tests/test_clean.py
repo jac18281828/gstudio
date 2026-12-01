@@ -169,6 +169,13 @@ class FramesDirectoryTest(CleanCase):
         self.clean()
         self.assertEqual(self.files(), ["renders/spin/frames/notes.txt"])
 
+    def test_a_symlinked_empty_directory_stays(self):
+        (self.root / "renders/spin").mkdir(parents=True)
+        (self.root / "elsewhere").mkdir()
+        (self.root / "renders/spin/frames").symlink_to(self.root / "elsewhere")
+        self.clean()
+        self.assertTrue((self.root / "renders/spin/frames").is_symlink())
+
     def test_the_shared_record_directory_stays(self):
         self.plant("build/frames/spin_f0001.rib")
         self.clean()
