@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
                 Path(),
                 args[1],
                 os.environ.get("GMAN", "gman"),
-                os.environ.get("RENDERER", "gmanpathtracer"),
+                os.environ.get("RENDERER", "gmanraytracer"),
                 sys.stdout,
             )
     except Exception as error:

@@ -23,7 +23,7 @@ renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/ once e
 every movie, build/frames/ and any other animation's files. It prints "NAME: removed N files" and
 needs no anims/NAME/.
 
-GMAN names gman (default gman) and RENDERER the renderer (default gmanpathtracer). One gman runs
+GMAN names gman (default gman) and RENDERER the renderer (default gmanraytracer). One gman runs
 at a time. A gman that exits non-zero stops the run and leaves the frames already rendered. A
 frame is skipped when its PNG exists and its RIB is byte for byte the RIB on record in
 build/frames/, which exists only for a frame whose gman exited 0. Rendering a frame removes its

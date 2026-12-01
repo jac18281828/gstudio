@@ -28,12 +28,12 @@ class CommandLineTest(ProjectCase):
         self.assertTrue((self.root / "renders/spin/spin_v001.mp4").is_file())
         self.assertIn("8 frames, 8 rendered, 0 skipped", done.stdout)
 
-    def test_renderer_defaults_to_the_path_tracer_and_env_overrides_it(self):
+    def test_renderer_defaults_to_the_ray_tracer_and_env_overrides_it(self):
         self.write_anim()
         self.run_gstudio("render", "spin")
-        self.run_gstudio("render", "spin", RENDERER="gmanraytracer")
+        self.run_gstudio("render", "spin", RENDERER="gmanpathtracer")
         renderers = [call["renderer"] for call in self.calls()]
-        self.assertEqual(renderers, ["gmanpathtracer"] * 8 + ["gmanraytracer"] * 8)
+        self.assertEqual(renderers, ["gmanraytracer"] * 8 + ["gmanpathtracer"] * 8)
 
     def assert_one_line_error(self, done, pattern):
         self.assertEqual(done.returncode, 1)

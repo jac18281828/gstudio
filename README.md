@@ -31,8 +31,8 @@ holds no geometry: the geometry stays in the asset, which the template reads unc
 conditional drops only what the template itself reads.
 
 ```sh
-gstudio render turntable                  # gmanpathtracer by default
-RENDERER=gmanraytracer gstudio render turntable
+gstudio render turntable                  # gmanraytracer by default
+RENDERER=gmanpathtracer gstudio render turntable
 GMAN=/path/to/gman gstudio render turntable
 gstudio clean turntable                   # remove its frames, so the next render renders them all
 ```
