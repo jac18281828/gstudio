@@ -1,6 +1,8 @@
 import io
 import json
+import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -85,6 +87,16 @@ class ProjectCase(unittest.TestCase):
         out = io.StringIO()
         movie = render(self.root, name, str(gman or self.gman), renderer, out)
         return movie, out.getvalue()
+
+    def run_gstudio(self, *args, **env):
+        base = {key: value for key, value in os.environ.items() if key not in ("GMAN", "RENDERER")}
+        return subprocess.run(
+            [sys.executable, "-I", "-c", "import sys, gstudio; sys.exit(gstudio.main())", *args],
+            cwd=self.root,
+            env={**base, "GMAN": str(self.gman), **env},
+            capture_output=True,
+            text=True,
+        )
 
     def calls(self):
         log = self.tools / "calls.log"

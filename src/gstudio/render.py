@@ -15,6 +15,11 @@ ANIMATION_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MIN_DIGITS = 4
 
 
+def check_name(name: str) -> None:
+    if not ANIMATION_NAME.fullmatch(name):
+        raise GstudioError(f'"{name}" is not an animation name: use letters, digits, _ and -')
+
+
 def frame_rib(renderer: str, png: Path, body: str) -> bytes:
     return f'Display "{png}" "file" "rgba"\n# renderer {renderer}\n{body}'.encode()
 
@@ -59,8 +64,7 @@ def render_frame(
 
 
 def render(root: Path, name: str, gman: str, renderer: str, out: TextIO) -> Path:
-    if not ANIMATION_NAME.fullmatch(name):
-        raise GstudioError(f'"{name}" is not an animation name: use letters, digits, _ and -')
+    check_name(name)
     source = Path("anims") / name
     if not (root / source).is_dir():
         raise GstudioError(f"no animation: {source}")

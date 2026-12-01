@@ -1,28 +1,24 @@
-import os
-import subprocess
-import sys
 import unittest
 
 from support import ANIM, ProjectCase
 
 
 class CommandLineTest(ProjectCase):
-    def run_gstudio(self, *args, **env):
-        base = {key: value for key, value in os.environ.items() if key not in ("GMAN", "RENDERER")}
-        return subprocess.run(
-            [sys.executable, "-I", "-c", "import sys, gstudio; sys.exit(gstudio.main())", *args],
-            cwd=self.root,
-            env={**base, "GMAN": str(self.gman), **env},
-            capture_output=True,
-            text=True,
-        )
-
     def test_usage_for_any_other_command_line(self):
-        for args in ((), ("render",), ("render", "a", "b"), ("play", "a"), ("--help",)):
+        lines = (
+            (),
+            ("render",),
+            ("render", "a", "b"),
+            ("clean",),
+            ("clean", "a", "b"),
+            ("play", "a"),
+            ("--help",),
+        )
+        for args in lines:
             with self.subTest(args=args):
                 done = self.run_gstudio(*args)
                 self.assertEqual(done.returncode, 2)
-                self.assertEqual(done.stderr, "usage: gstudio render NAME\n")
+                self.assertEqual(done.stderr, "usage: gstudio render|clean NAME\n")
                 self.assertEqual(done.stdout, "")
 
     def test_success_writes_the_movie(self):

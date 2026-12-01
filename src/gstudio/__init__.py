@@ -1,6 +1,6 @@
 """Animate a RenderMan project: render a shot template once per frame and join the frames.
 
-usage: gstudio render NAME
+usage: gstudio render|clean NAME
 
 Run from a project's root, which holds anims/NAME/ with two files:
 
@@ -16,12 +16,19 @@ next free version, H.264 in yuv420p at the animation's frame rate, from exactly 
 the animation. A movie is never overwritten. Each frame is composited over opaque black honouring
 gman's straight alpha, and the frame size must be even.
 
+gstudio clean NAME removes what NAME's renders left per frame, so the next render renders every
+frame: build/frames/NAME_f<digits>.rib and NAME_f<digits>.pending.rib, the frames
+renders/NAME/frames/NAME_f<digits>.png at any digit width and an interrupted encode's
+renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/ once empty and leaves
+every movie, build/frames/ and any other animation's files. It prints "NAME: removed N files" and
+needs no anims/NAME/.
+
 GMAN names gman (default gman) and RENDERER the renderer (default gmanpathtracer). One gman runs
 at a time. A gman that exits non-zero stops the run and leaves the frames already rendered. A
 frame is skipped when its PNG exists and its RIB is byte for byte the RIB on record in
 build/frames/, which exists only for a frame whose gman exited 0. Rendering a frame removes its
 old record and PNG first. A change to a file the template reads, an asset or a light, is not
-detected: delete renders/NAME/frames/ after one.
+detected: run gstudio clean NAME after one.
 
 The dialect is Jinja2, configured and never extended, rendering in the immutable sandbox with
 strict undefined names. A template is one file: include, import and extends fail.

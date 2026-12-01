@@ -34,7 +34,15 @@ conditional drops only what the template itself reads.
 gstudio render turntable                  # gmanpathtracer by default
 RENDERER=gmanraytracer gstudio render turntable
 GMAN=/path/to/gman gstudio render turntable
+gstudio clean turntable                   # remove its frames, so the next render renders them all
 ```
+
+`gstudio clean <name>` removes the files that `render` wrote per frame: the records and the RIBs
+of interrupted frames in `build/frames/`, the PNGs in `renders/<name>/frames/` at any digit width
+and the partial movie an interrupted encode leaves. It removes `renders/<name>/frames/` once that
+is empty. Movies stay, and so do the files of every other animation. It prints
+`<name>: removed N files` and needs no `anims/<name>/`, so it also cleans up after a deleted
+animation.
 
 ## The dialect
 
@@ -140,8 +148,8 @@ frame removes its old record and PNG first, so a frame whose render failed or wa
 renders again on the next run. Changing the template, a channel, the frame count or the renderer
 re-renders every frame whose RIB it changes.
 
-A change to a file the template reads, an asset or a light, is not detected. Delete
-`renders/<name>/frames/` after one.
+A change to a file the template reads, an asset or a light, is not detected. Run
+`gstudio clean <name>` after one.
 
 ## License
 
