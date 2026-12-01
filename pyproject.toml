@@ -3,6 +3,8 @@ name = "gstudio"
 version = "0.1.0"
 description = "Animate RenderMan render projects: Jinja2 RIB templates rendered per frame with gman, joined with ffmpeg"
 readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 authors = [
     { name = "John Cairns", email = "john@2ad.com" }
 ]

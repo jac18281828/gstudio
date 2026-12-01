@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: BSD-3-Clause
+name: ci
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: 0.13.9
+      - name: Sync
+        run: uv sync --locked
+      - name: Test
+        run: uv run python -I -m unittest discover -s tests -v
+      - name: black
+        run: uv run black --check .
+      - name: isort
+        run: uv run isort --check-only .
+      - name: ruff
+        run: uv run ruff check .
