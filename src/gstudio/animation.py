@@ -10,7 +10,7 @@ from gstudio.errors import GstudioError
 
 TOP_KEYS = ("description", "fps", "seconds", "channels")
 CHANNEL_KEYS = ("from", "to")
-MATH_FUNCTIONS = (
+MATH_NAMES = (
     "sin",
     "cos",
     "tan",
@@ -22,8 +22,8 @@ MATH_FUNCTIONS = (
     "hypot",
     "radians",
     "degrees",
+    "pi",
 )
-MATH_NAMES = MATH_FUNCTIONS + ("pi",)
 TIMELINE_NAMES = (
     "frame",
     "time",

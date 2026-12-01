@@ -4,9 +4,23 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gstudio.animation import MATH_NAMES, clamp, lerp, load_animation, smoothstep
+from gstudio.animation import clamp, lerp, load_animation, smoothstep
 from gstudio.errors import GstudioError
 
+MATH_NAMES = (
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sqrt",
+    "hypot",
+    "radians",
+    "degrees",
+    "pi",
+)
 VALID = {
     "description": "One full turn about y in 5 seconds.",
     "fps": 24,
@@ -70,8 +84,7 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(load({"fps": 30, "seconds": 0.1}).frames, 3)
 
     def test_channel_names(self):
-        names = ("not-an-identifier", "1x", "frame", "time", "lerp", "range", "namespace")
-        for name in names:
+        for name in ("not-an-identifier", "1x", "frame", "time", "lerp", "range", "namespace"):
             with self.subTest(name=name), self.assertRaisesRegex(GstudioError, f'"{name}"'):
                 load(with_changes(channels={name: {"from": 0, "to": 1}}))
 
@@ -128,10 +141,6 @@ class TimelineTest(unittest.TestCase):
 
 
 class MathNamesTest(unittest.TestCase):
-    def test_there_are_twelve(self):
-        self.assertEqual(len(MATH_NAMES), 12)
-        self.assertEqual(MATH_NAMES[-1], "pi")
-
     def test_every_frame_reads_pythons_math(self):
         animation = load(VALID)
         for frame in (1, 60, 120):
