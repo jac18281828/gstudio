@@ -1,0 +1,19 @@
+[project]
+name = "gstudio"
+version = "0.1.0"
+description = "Animate RenderMan render projects: Jinja2 RIB templates rendered per frame with gman, joined with ffmpeg"
+readme = "README.md"
+authors = [
+    { name = "John Cairns", email = "john@2ad.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jinja2>=3.1",
+]
+
+[project.scripts]
+gstudio = "gstudio:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"

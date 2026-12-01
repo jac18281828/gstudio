@@ -17,7 +17,9 @@ never edits a project's masters: every file it writes goes under the project's `
 - **Machine:** the owner's workstation, where gman, ffmpeg and a CPU for path-traced renders live.
 - **gman:** `gman` on `PATH`, release 1.4.0 or later; `GMAN=<path>` overrides it.
 - **ffmpeg:** `ffmpeg` and `ffprobe` on `PATH`, with the `libx264` encoder.
-- **Python:** `python3`, standard library only, always run with `-I`.
+- **Python:** a `uv` package, Python 3.12 or later (`.python-version`), source in `src/gstudio/`.
+  Jinja2 is its one dependency, locked in `uv.lock`. Run it in the repo with `uv run gstudio`; the
+  owner installs the `gstudio` command with `uv tool install --editable ~/src/gstudio`.
 
 ## Workflow
 
@@ -42,7 +44,7 @@ wrapped at 100 columns.
 Run from the repository root; every gate passes before work is complete:
 
 ```sh
-python3 -I -m unittest discover -s tests -v
+uv run python -I -m unittest discover -s tests -v
 ```
 
 A change to how gstudio renders also renders a real animation in a project and reports the movie's
