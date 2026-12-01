@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gstudio.animation import lerp
+from gstudio.animation import Animation, lerp
 from gstudio.dialect import ShotTemplate
 from gstudio.errors import GstudioError
 
@@ -40,6 +40,48 @@ class SubstitutionTest(unittest.TestCase):
 
     def test_trailing_newline_is_kept(self):
         self.assertEqual(render("a\n\n"), "a\n\n")
+
+
+def animation_context():
+    return Animation(fps=1, seconds=1, frames=1, channels={}).context(1)
+
+
+def render_with_math(source):
+    return compile_source(source).render(animation_context())
+
+
+class MathTest(unittest.TestCase):
+    def test_each_name_renders_its_value_at_a_known_point(self):
+        known = {
+            "sin(0.5)": "0.479425538604",
+            "cos(0.5)": "0.87758256189",
+            "tan(0.5)": "0.546302489844",
+            "asin(0.5)": "0.523598775598",
+            "acos(0.25)": "1.31811607165",
+            "atan(0.5)": "0.463647609001",
+            "atan2(2, 1)": "1.10714871779",
+            "sqrt(2)": "1.41421356237",
+            "hypot(3, 4)": "5",
+            "radians(90)": "1.57079632679",
+            "degrees(1)": "57.2957795131",
+            "pi": "3.14159265359",
+        }
+        for expression, text in known.items():
+            with self.subTest(expression=expression):
+                self.assertEqual(render_with_math(f"${{ {expression} }}"), text)
+
+    def test_angles_are_radians(self):
+        self.assertEqual(render_with_math("${ sin(pi / 6) }"), "0.5")
+        self.assertEqual(render_with_math("${ degrees(atan2(1, 1)) }"), "45")
+
+    def test_a_rotation_converts_for_rib(self):
+        source = "Rotate ${ degrees(atan2(dz, dx)) } 0 1 0\n"
+        context = {**animation_context(), "dx": 0, "dz": 2}
+        self.assertEqual(compile_source(source).render(context), "Rotate 90 0 1 0\n")
+
+    def test_a_math_error_names_the_line(self):
+        with self.assertRaisesRegex(GstudioError, r"anims/x/shot.ribt:2: math domain error"):
+            render_with_math("a\n${ sqrt(-1) }\n")
 
 
 class StatementTest(unittest.TestCase):

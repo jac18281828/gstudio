@@ -130,6 +130,10 @@ class UpFrontErrorsTest(ProjectCase):
         self.write_anim(template="${ A * 1e308 * 10 }\n", anim=anim)
         self.assert_fails_before_gman("frame 1: .*not a number")
 
+    def test_math_error_names_the_frame_and_line(self):
+        self.write_anim(template="${ROT}\n% if frame == 3\n${ sqrt(-1) }\n% endif\n")
+        self.assert_fails_before_gman(r"frame 3: anims/spin/shot.ribt:3: math domain error")
+
     def test_missing_animation(self):
         with self.assertRaisesRegex(GstudioError, "no animation: anims/spin"):
             self.render()

@@ -77,6 +77,17 @@ AttributeEnd
 | `lerp(a, b, u)` | `a + (b − a) · u` |
 | `clamp(x, lo, hi)` | `x` bounded to `lo` and `hi` |
 | `smoothstep(e0, e1, x)` | the cubic Hermite step: 0 at or below `e0`, 1 at or above `e1` |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sqrt`, `hypot`, `radians`, `degrees` | Python's `math` functions, bound as they are; angles are radians |
+| `pi` | Python's `math.pi` |
+
+RIB's `Rotate` takes degrees, so a template converts:
+
+```
+Rotate ${ degrees(atan2(dz, dx)) } 0 1 0
+```
+
+A math error, such as `sqrt(-1)`, is a template error that names the frame, the template and the
+line.
 
 ## anim.json
 

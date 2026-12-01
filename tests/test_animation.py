@@ -1,9 +1,10 @@
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
 
-from gstudio.animation import clamp, lerp, load_animation, smoothstep
+from gstudio.animation import MATH_NAMES, clamp, lerp, load_animation, smoothstep
 from gstudio.errors import GstudioError
 
 VALID = {
@@ -69,8 +70,17 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(load({"fps": 30, "seconds": 0.1}).frames, 3)
 
     def test_channel_names(self):
-        for name in ("not-an-identifier", "1x", "frame", "time", "lerp", "range", "namespace"):
+        names = ("not-an-identifier", "1x", "frame", "time", "lerp", "range", "namespace")
+        for name in names:
             with self.subTest(name=name), self.assertRaisesRegex(GstudioError, f'"{name}"'):
+                load(with_changes(channels={name: {"from": 0, "to": 1}}))
+
+    def test_math_names_are_reserved(self):
+        for name in MATH_NAMES:
+            with self.subTest(name=name), self.assertRaisesRegex(GstudioError, f'"{name}"'):
+                load(with_changes(channels={name: {"from": 0, "to": 1}}))
+        for name in ("sin", "pi"):
+            with self.subTest(name=name), self.assertRaisesRegex(GstudioError, "already reads"):
                 load(with_changes(channels={name: {"from": 0, "to": 1}}))
 
     def test_not_an_object_and_not_json(self):
@@ -115,6 +125,20 @@ class TimelineTest(unittest.TestCase):
         self.assertIs(context["lerp"], lerp)
         self.assertIs(context["clamp"], clamp)
         self.assertIs(context["smoothstep"], smoothstep)
+
+
+class MathNamesTest(unittest.TestCase):
+    def test_there_are_twelve(self):
+        self.assertEqual(len(MATH_NAMES), 12)
+        self.assertEqual(MATH_NAMES[-1], "pi")
+
+    def test_every_frame_reads_pythons_math(self):
+        animation = load(VALID)
+        for frame in (1, 60, 120):
+            context = animation.context(frame)
+            for name in MATH_NAMES:
+                with self.subTest(frame=frame, name=name):
+                    self.assertIs(context[name], getattr(math, name))
 
 
 class FunctionTest(unittest.TestCase):

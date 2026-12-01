@@ -50,6 +50,9 @@ A template reads these names:
   lerp(a, b, u)           a + (b - a) * u
   clamp(x, lo, hi)        x bounded to lo and hi
   smoothstep(e0, e1, x)   the cubic Hermite step: 0 at or below e0, 1 at or above e1
+  sin cos tan asin acos atan atan2 sqrt hypot radians degrees pi
+              Python's math module, angles in radians: RIB's Rotate takes degrees, so write
+              Rotate ${ degrees(atan2(dz, dx)) } 0 1 0; sqrt(-1) is a template error
 
 anim.json is exactly this shape:
 

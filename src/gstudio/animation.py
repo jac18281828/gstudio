@@ -10,7 +10,30 @@ from gstudio.errors import GstudioError
 
 TOP_KEYS = ("description", "fps", "seconds", "channels")
 CHANNEL_KEYS = ("from", "to")
-TIMELINE_NAMES = ("frame", "time", "fps", "frames", "seconds", "lerp", "clamp", "smoothstep")
+MATH_FUNCTIONS = (
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sqrt",
+    "hypot",
+    "radians",
+    "degrees",
+)
+MATH_NAMES = MATH_FUNCTIONS + ("pi",)
+TIMELINE_NAMES = (
+    "frame",
+    "time",
+    "fps",
+    "frames",
+    "seconds",
+    "lerp",
+    "clamp",
+    "smoothstep",
+) + MATH_NAMES
 JINJA_GLOBALS = ("range", "dict", "namespace", "cycler", "joiner", "lipsum")
 RESERVED_NAMES = frozenset(TIMELINE_NAMES + JINJA_GLOBALS)
 
@@ -59,6 +82,7 @@ class Animation:
             "clamp": clamp,
             "smoothstep": smoothstep,
         }
+        names.update({name: getattr(math, name) for name in MATH_NAMES})
         for name, (start, end) in self.channels.items():
             names[name] = float(start + (end - start) * (frame - 1) / self.frames)
         return names
