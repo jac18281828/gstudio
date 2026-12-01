@@ -45,7 +45,14 @@ Run from the repository root; every gate passes before work is complete:
 
 ```sh
 uv run python -I -m unittest discover -s tests -v
+uv run black --check .
+uv run isort --check-only .
+uv run ruff check .
 ```
+
+`pyproject.toml` configures all three at 100 columns: black formats, isort sorts imports with the
+black profile and ruff lints. Run `uv run black .` and `uv run isort .` before the gates rather than
+discovering them red.
 
 A change to how gstudio renders also renders a real animation in a project and reports the movie's
 `ffprobe` frame count, rate and size. If a gate stays red after a genuine fix attempt, stop and
