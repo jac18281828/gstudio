@@ -13,6 +13,7 @@ from gstudio.errors import GstudioError
 
 SIGNIFICANT_DIGITS = 12
 WHITESPACE_CONTROL = re.compile(r"\$\{-|-\}")
+LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 
 def format_number(value):
@@ -58,7 +59,7 @@ def template_line(error, filename):
 
 
 def reject_whitespace_control(source, label):
-    for number, line in enumerate(source.splitlines(), start=1):
+    for number, line in enumerate(LINE_BREAK.split(source), start=1):
         found = WHITESPACE_CONTROL.search(line)
         if found:
             raise GstudioError(

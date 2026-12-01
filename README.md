@@ -120,7 +120,7 @@ For animation `<name>`, frame k of N:
 
 | Path | Holds |
 |---|---|
-| `build/frames/<name>_f<k>.rib` | the frame's `Display` line, a `# renderer <name>` line, then the rendered template |
+| `build/frames/<name>_f<k>.rib` | the frame's `Display` line, a `# renderer <renderer>` line, then the rendered template |
 | `renders/<name>/frames/<name>_f<k>.png` | gman's render of that RIB |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
@@ -136,8 +136,8 @@ and leaves the frames already rendered.
 
 A frame is skipped when its PNG exists and the RIB just generated is byte for byte the RIB on
 record in `build/frames/`. That record exists only for a frame whose gman exited 0: rendering a
-frame removes its old record and PNG first, so a frame whose render failed or was interrupted renders
-again on the next run. Changing the template, a channel, the frame count or the renderer
+frame removes its old record and PNG first, so a frame whose render failed or was interrupted
+renders again on the next run. Changing the template, a channel, the frame count or the renderer
 re-renders every frame whose RIB it changes.
 
 A change to a file the template reads, an asset or a light, is not detected. Delete

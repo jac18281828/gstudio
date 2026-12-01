@@ -9,7 +9,7 @@ Run from a project's root, which holds anims/NAME/ with two files:
   anim.json   the frame rate, the length and the named values that move over time
 
 For each frame the command writes build/frames/NAME_fNNNN.rib, a Display line, a
-"# renderer NAME" line and the rendered template, and has gman render it to
+"# renderer RENDERER" line and the rendered template, and has gman render it to
 renders/NAME/frames/NAME_fNNNN.png. Frames number from 1 and pad to four digits, or to the width
 of the frame count if wider. After every frame exists it writes renders/NAME/NAME_vNNN.mp4, the
 next free version, H.264 in yuv420p at the animation's frame rate, from exactly the N frames of

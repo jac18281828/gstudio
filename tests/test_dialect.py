@@ -135,6 +135,10 @@ class WhitespaceControlTest(unittest.TestCase):
         with self.assertRaisesRegex(GstudioError, "anims/x/shot.ribt:3: .*-}"):
             compile_source("a\nb\nTranslate ${X-} 0 0\n")
 
+    def test_the_line_is_counted_as_jinja2_counts_it(self):
+        with self.assertRaisesRegex(GstudioError, r"anims/x/shot.ribt:2: .*\$\{-"):
+            compile_source("a\fb\nTranslate ${-X} 0 0\n")
+
     def test_a_negative_is_written_with_spaces(self):
         self.assertEqual(render("Translate ${ -X } 0 0\n", X=5), "Translate -5 0 0\n")
         self.assertEqual(render("[${ - X } ${ 1 - X }]", X=5), "[-5 -4]")
