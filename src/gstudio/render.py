@@ -1,8 +1,9 @@
-"""Render an animation: every frame's RIB through gman, then the movie."""
+"""Render an animation: every frame through the project's render command, then the movie."""
 
 import re
 import subprocess
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
 
@@ -10,6 +11,7 @@ from gstudio.animation import Animation, load_animation
 from gstudio.dialect import ShotTemplate
 from gstudio.errors import GstudioError
 from gstudio.movie import check_size, encode, png_size
+from gstudio.project import Project, load_project
 
 ANIMATION_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MIN_DIGITS = 4
@@ -20,17 +22,17 @@ def check_name(name: str) -> None:
         raise GstudioError(f'"{name}" is not an animation name: use letters, digits, _ and -')
 
 
-def frame_rib(renderer: str, png: Path, body: str) -> bytes:
-    return f'Display "{png}" "file" "rgba"\n# renderer {renderer}\n{body}'.encode()
-
-
-def run_gman(root: Path, gman: str, renderer: str, rib: Path, frame: int) -> None:
+def run_command(root: Path, command: str, frame: int) -> None:
     try:
-        done = subprocess.run([gman, "-r", renderer, str(rib)], cwd=root)
+        done = subprocess.run(["/bin/sh", "-c", command], cwd=root)
     except OSError as error:
-        raise GstudioError(f"cannot run {gman}: {error}") from error
+        raise GstudioError(f"frame {frame}: cannot run the render command: {error}") from error
     if done.returncode != 0:
-        raise GstudioError(f"frame {frame}: {gman} exited {done.returncode}")
+        raise GstudioError(f"frame {frame}: the render command exited {done.returncode}")
+
+
+def holds(path: Path, content: bytes) -> bool:
+    return path.is_file() and path.read_bytes() == content
 
 
 def render_bodies(template: ShotTemplate, animation: Animation) -> list[str]:
@@ -44,35 +46,53 @@ def render_bodies(template: ShotTemplate, animation: Animation) -> list[str]:
 
 
 def render_frame(
-    root: Path, gman: str, renderer: str, frame: int, png: Path, stem: Path, body: str, out: TextIO
+    root: Path,
+    project: Project,
+    name: str,
+    frame: int,
+    png: Path,
+    stem: Path,
+    body: str,
+    out: TextIO,
 ) -> bool:
     record = stem.with_suffix(".rib")
     pending = stem.with_suffix(".pending.rib")
-    text = frame_rib(renderer, png, body)
-    if (root / png).exists() and (root / record).exists() and (root / record).read_bytes() == text:
+    command_record = stem.with_suffix(".cmd")
+    text = body.encode()
+    command = project.command_line(pending, png, frame, name)
+    if (
+        (root / png).exists()
+        and holds(root / record, text)
+        and holds(root / command_record, command.encode())
+    ):
         return False
     (root / record).unlink(missing_ok=True)
+    (root / command_record).unlink(missing_ok=True)
     (root / png).unlink(missing_ok=True)
     (root / pending).write_bytes(text)
+    out.flush()
     started = time.monotonic()
-    run_gman(root, gman, renderer, pending, frame)
+    run_command(root, command, frame)
     if not (root / png).exists():
-        raise GstudioError(f"frame {frame}: {gman} wrote no {png}")
+        raise GstudioError(f"frame {frame}: the render command wrote no {png}")
     (root / pending).replace(root / record)
-    print(f"{png} ({renderer}, {time.monotonic() - started:.1f} s)", file=out)
+    (root / command_record).write_bytes(command.encode())
+    print(f"{png} ({time.monotonic() - started:.1f} s)", file=out)
     return True
 
 
-def render(root: Path, name: str, gman: str, renderer: str, out: TextIO) -> Path:
+def render(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> Path:
     check_name(name)
+    project = load_project(root, environ)
     source = Path("anims") / name
     if not (root / source).is_dir():
         raise GstudioError(f"no animation: {source}")
     animation = load_animation(root / source / "anim.json")
-    template = ShotTemplate(root / source / "shot.ribt", str(source / "shot.ribt"))
+    template_path = source / project.template
+    template = ShotTemplate(root / template_path, str(template_path))
     unread = sorted(set(animation.channels) - template.names())
     if unread:
-        raise GstudioError(f'{source / "shot.ribt"}: never reads channel "{unread[0]}"')
+        raise GstudioError(f'{template_path}: never reads channel "{unread[0]}"')
     bodies = render_bodies(template, animation)
 
     digits = max(MIN_DIGITS, len(str(animation.frames)))
@@ -86,7 +106,7 @@ def render(root: Path, name: str, gman: str, renderer: str, out: TextIO) -> Path
     for frame, body in enumerate(bodies, start=1):
         stem = f"{name}_f{frame:0{digits}d}"
         png = png_dir / f"{stem}.png"
-        if render_frame(root, gman, renderer, frame, png, rib_dir / stem, body, out):
+        if render_frame(root, project, name, frame, png, rib_dir / stem, body, out):
             rendered += 1
         else:
             skipped += 1

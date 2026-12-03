@@ -19,13 +19,7 @@ def main(argv: list[str] | None = None) -> int:
         if args[0] == "clean":
             clean(Path(), args[1], sys.stdout)
         else:
-            render(
-                Path(),
-                args[1],
-                os.environ.get("GMAN", "gman"),
-                os.environ.get("RENDERER", "gmanraytracer"),
-                sys.stdout,
-            )
+            render(Path(), args[1], os.environ, sys.stdout)
     except Exception as error:
         message = " ".join(str(error).split()) or type(error).__name__
         print(f"gstudio: {message}", file=sys.stderr)

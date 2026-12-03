@@ -1,34 +1,71 @@
-"""Animate a RenderMan project: render a shot template once per frame and join the frames.
+"""Animate a render project: render a shot template once per frame and join the frames.
 
 usage: gstudio render|clean NAME
 
-Run from a project's root, which holds anims/NAME/ with two files:
+A render project, RenderMan for one, keeps the files its renderer reads and a shot template per
+animation. Run gstudio from the project's root, which holds gstudio.json and anims/NAME/ with two
+files:
 
-  shot.ribt   a shot template: RIB written as a shots/<shot>/shot.rib is, "../../" paths
-              included and no Display, plus the dialect below
+  shot.ribt   a shot template, named by gstudio.json: the scene as the renderer reads it, plus the
+              dialect below
   anim.json   the frame rate, the length and the named values that move over time
 
-For each frame render writes build/frames/NAME_fNNNN.rib, a Display line, a
-"# renderer RENDERER" line and the rendered template, and has gman render it to
-renders/NAME/frames/NAME_fNNNN.png. Frames number from 1 and pad to four digits, or to the width
-of the frame count if wider. After every frame exists it writes renders/NAME/NAME_vNNN.mp4, the
-next free version, H.264 in yuv420p at the animation's frame rate, from exactly the N frames of
-the animation. A movie is never overwritten. Each frame is composited over opaque black honouring
-gman's straight alpha, and the frame size must be even.
+gstudio.json says how one frame renders; gstudio never learns what renderer is behind it. It is a
+JSON object with these keys and no others:
+
+  render      required, the command line that renders one frame
+  template    required, the template's file name in anims/NAME/: one path component
+  parameters  optional, an object from a name matching [A-Z][A-Z0-9_]* to a string default
+
+  {
+    "render": "make frame RIB={input} OUT={output} RENDERER={RENDERER}",
+    "template": "shot.ribt",
+    "parameters": {"RENDERER": "gmanraytracer"}
+  }
+
+That is one project's command, shown as an example. render is a template that runs through
+/bin/sh -c, from the project's root, once per frame in order, with gstudio's environment and its
+stdout and stderr passing through. These placeholders expand before it runs:
+
+  {input}     build/frames/NAME_fNNNN.pending.rib, the frame file
+  {output}    renders/NAME/frames/NAME_fNNNN.png, where the command leaves the frame's PNG
+  {frame}     the frame's number in decimal, unpadded
+  {name}      the animation's name
+  {PARAM}     each declared parameter
+
+Every expanded value is shell-quoted, so write a placeholder bare, never inside quotes of the
+command's own. {{ and }} are literal braces, so ${{HOME}} reaches the shell as ${HOME}; any other
+brace and any unknown placeholder is an error. A parameter's default is replaced by an environment
+variable of the same name, set to any value including the empty string; no other environment
+variable is read. A declared parameter that render never names is an error. A gstudio.json that
+breaks any rule is an error naming the file and the key, placeholder or parameter at fault, before
+the first frame renders. There is no default command.
+
+The command must exit 0 and leave a PNG at {output}. A non-zero exit or a missing PNG stops the run
+with an error naming the frame and leaves the frames already rendered.
+
+For each frame render writes the rendered template, and nothing else, to
+build/frames/NAME_fNNNN.pending.rib, and runs the command. The command adds whatever its renderer
+needs: a Display line, an option, a driver. Frames number from 1 and pad to four digits, or to the
+width of the frame count if wider. Each rendered frame prints its PNG and the seconds it took.
+After every frame exists render writes renders/NAME/NAME_vNNN.mp4, the next free version, H.264 in
+yuv420p at the animation's frame rate, from exactly the N frames of the animation. A movie is
+never overwritten. Each frame is composited over opaque black honouring straight alpha, and the
+frame size must be even.
 
 gstudio clean NAME removes what NAME's renders left per frame, so the next render renders every
-frame: build/frames/NAME_f<digits>.rib and NAME_f<digits>.pending.rib, the frames
-renders/NAME/frames/NAME_f<digits>.png at any digit width and an interrupted encode's
+frame: build/frames/NAME_f<digits>.rib, NAME_f<digits>.pending.rib and NAME_f<digits>.cmd, the
+frames renders/NAME/frames/NAME_f<digits>.png at any digit width and an interrupted encode's
 renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/ once empty and leaves
 every movie, build/frames/ and any other animation's files. It prints "NAME: removed N files" and
-needs no anims/NAME/.
+needs neither anims/NAME/ nor gstudio.json.
 
-GMAN names gman (default gman) and RENDERER the renderer (default gmanraytracer). One gman runs
-at a time. A gman that exits non-zero stops the run and leaves the frames already rendered. A
-frame is skipped when its PNG exists and its RIB is byte for byte the RIB on record in
-build/frames/, which exists only for a frame whose gman exited 0. Rendering a frame removes its
-old record and PNG first. A change to a file the template reads, an asset or a light, is not
-detected: run gstudio clean NAME after one.
+A frame is skipped when all three hold: its PNG exists; its frame file is byte for byte the record
+build/frames/NAME_fNNNN.rib; and the expanded command line equals the command record
+build/frames/NAME_fNNNN.cmd. The records exist only for a frame whose command exited 0 and left its
+PNG. Rendering a frame removes its record, command record and PNG first, so a changed template,
+command or parameter re-renders every frame it changes. A change to a file the template reads, an
+asset or a light, is not detected: run gstudio clean NAME after one.
 
 The dialect is Jinja2, configured and never extended, rendering in the immutable sandbox with
 strict undefined names. A template is one file: include, import and extends fail.

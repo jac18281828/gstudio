@@ -1,48 +1,111 @@
 # gstudio
 
-gstudio animates a RenderMan render project. A shot template, a `.ribt` file, is RIB written in a
-Jinja2 dialect whose values and conditions read the timeline; a channel file says how named values
-change over time. gstudio writes
-one plain RIB per frame, renders each with [gman](https://github.com/jac18281828/gman) and joins the
-frames into an H.264 movie with ffmpeg. The project's assets stay untouched: the template reads them
-with `ReadArchive`.
+gstudio animates a render project. A shot template is the scene in a Jinja2 dialect whose values
+and conditions read the timeline; a channel file says how named values change over time. gstudio
+writes one plain frame file per frame, renders each with the command the project names, and joins
+the frames into an H.264 movie with ffmpeg. The project's assets stay untouched: the template
+reads them. RenderMan is the example throughout: the template is RIB, the frame file a RIB and the
+renderer [gman](https://github.com/jac18281828/gman).
+
+The boundary: the project owns how one frame renders, gstudio owns when, in what order and what
+happens to the output. gstudio knows no renderer.
 
 ## Install
 
-gstudio needs `python3` 3.12 or later, [gman](https://github.com/jac18281828/gman) 1.4.0 or later
-on `PATH` (`GMAN=<path>` overrides it) and `ffmpeg` and `ffprobe` on `PATH` with the `libx264`
-encoder. Jinja2 is the one Python dependency.
+gstudio needs `python3` 3.12 or later and `ffmpeg` and `ffprobe` on `PATH` with the `libx264`
+encoder. Jinja2 is the one Python dependency. The project's render command brings its own tools:
+gman, for a RenderMan project.
 
 ```sh
 uv tool install --editable ~/src/gstudio
 ```
 
-## An animation
+## A project
 
-An animation is a directory `anims/<name>/` in the project, holding two files:
+A project's root holds `gstudio.json` and, for each animation, a directory `anims/<name>/` with
+two files:
 
-- `shot.ribt`, a shot template: RIB written exactly as a `shots/<shot>/shot.rib` is, `../../`
-  paths included and with no `Display`, plus the dialect below.
+- the shot template, named by `gstudio.json`: the scene as the renderer reads it, `../../` paths
+  included, plus the dialect below. A RenderMan template is RIB written as a
+  `shots/<shot>/shot.rib` is, with no `Display`.
 - `anim.json`, its channels: the frame rate, the length and the named values that move over time.
 
 Run `gstudio render <name>` from the project's root. It renders the template for each frame,
-writes that frame's RIB, renders it with gman and joins the frames into a movie. The template
+writes the frame file, runs the project's command and joins the frames into a movie. The template
 holds no geometry: the geometry stays in the asset, which the template reads unchanged, so a
 conditional drops only what the template itself reads.
 
 ```sh
-gstudio render turntable                  # gmanraytracer by default
-RENDERER=gmanpathtracer gstudio render turntable
-GMAN=/path/to/gman gstudio render turntable
-gstudio clean turntable                   # remove its frames, so the next render renders them all
+gstudio render turntable
+RENDERER=gmanpathtracer gstudio render turntable   # f3 declares RENDERER, see below
+gstudio clean turntable                            # remove its frames; the next render renders all
 ```
 
-`gstudio clean <name>` removes the files that `render` wrote per frame: the records and the RIBs
-of interrupted frames in `build/frames/`, the PNGs in `renders/<name>/frames/` at any digit width
-and the partial movie an interrupted encode leaves. It removes `renders/<name>/frames/` once that
-is empty. Movies stay, and so do the files of every other animation. It prints
-`<name>: removed N files` and needs no `anims/<name>/`, so it also cleans up after a deleted
-animation.
+## gstudio.json
+
+`gstudio.json` is a JSON object with exactly these keys; any other key is an error.
+
+| Key | Holds |
+|---|---|
+| `render` | required, a non-blank string: the command line that renders one frame |
+| `template` | required, a non-blank string: the template's file name in `anims/<name>/`, one path component with no `/`, never `.` or `..` |
+| `parameters` | optional, an object from a name matching `[A-Z][A-Z0-9_]*` to a string default |
+
+There is no default command and no built-in renderer. A project without `gstudio.json` cannot
+render. `gstudio clean` reads no `gstudio.json`.
+
+This is f3's, a RenderMan project, as an example. Its `make frame` target writes a RIB that starts
+with `Display "<output>" "file" "rgba"`, holds the frame file's content and runs `gman` on it:
+
+```json
+{
+  "render": "make frame RIB={input} OUT={output} RENDERER={RENDERER}",
+  "template": "shot.ribt",
+  "parameters": {"RENDERER": "gmanraytracer"}
+}
+```
+
+### The command
+
+`render` is a template. It runs through the shell (`/bin/sh -c`), from the project's root, once per
+frame in order, with the environment gstudio inherited; its stdout and stderr pass through. These
+placeholders expand before it runs:
+
+| Placeholder | Value |
+|---|---|
+| `{input}` | `build/frames/<name>_f<k>.pending.rib`, the frame file |
+| `{output}` | `renders/<name>/frames/<name>_f<k>.png`, where the command leaves the PNG |
+| `{frame}` | the frame's number in decimal, without padding |
+| `{name}` | the animation's name |
+| `{PARAM}` | each declared parameter |
+
+The paths are relative to the project's root. The command's contract: exit 0 and leave a PNG at
+`{output}`.
+
+- Every expanded value is shell-quoted, so write a placeholder bare, never inside quotes of the
+  command's own. A value holding a space or a `$` reaches the command as one unaltered argument.
+- `{{` and `}}` are literal braces: `${{HOME}}` reaches the shell as `${HOME}`. Any other `{` or
+  `}` is an error, and so is an unknown placeholder. gstudio checks them all before the first frame
+  renders.
+- Shell syntax around placeholders works: `RENDERER={RENDERER} make frame` runs `make` with
+  `RENDERER` in its environment.
+
+### Parameters
+
+A declared parameter takes its default from `gstudio.json`. An environment variable of the same
+name, set to any value including the empty string, replaces it. gstudio reads no undeclared
+environment variable. A declared parameter that `render` never names is an error. A project that
+wants an environment variable to steer its command declares it, as the example declares
+`RENDERER`.
+
+### Errors
+
+Every error is one line, `gstudio: <message>`, on stderr, with exit 1. A `gstudio.json` problem
+names the file and the key, placeholder or parameter at fault. A non-zero exit from the command
+stops the run, names the frame and the exit code, and leaves the frames already rendered; a missing
+PNG stops it naming the frame and the path. `render` checks the animation name, then
+`gstudio.json`, then `anims/<name>/`, then the template and `anim.json`, all before any command
+runs.
 
 ## The dialect
 
@@ -128,28 +191,42 @@ For animation `<name>`, frame k of N:
 
 | Path | Holds |
 |---|---|
-| `build/frames/<name>_f<k>.rib` | the frame's `Display` line, a `# renderer <renderer>` line, then the rendered template |
-| `renders/<name>/frames/<name>_f<k>.png` | gman's render of that RIB |
+| `build/frames/<name>_f<k>.pending.rib` | the frame file while its command runs: the rendered template and nothing else |
+| `build/frames/<name>_f<k>.rib` | the record: the frame file of a frame whose command succeeded |
+| `build/frames/<name>_f<k>.cmd` | the command record: that frame's expanded command line |
+| `renders/<name>/frames/<name>_f<k>.png` | the command's render |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
-Frames number from 1, zero-padded to four digits or to the width of N if wider. Each frame is
-composited over opaque black honouring gman's straight alpha, and the frame size must be even.
-The movie takes the next free version, counting from 001 across every extension; a movie is never
-overwritten.
+The frame file has no `Display` line and no header of any kind: the project's command adds what its
+renderer needs. It keeps its `.rib` suffix whatever the renderer. Frames number from 1,
+zero-padded to four digits or to the width of N if wider. Each frame is composited over opaque
+black honouring straight alpha, and the frame size must be even. The movie takes the next free
+version, counting from 001 across every extension; a movie is never overwritten.
 
-gman runs once per frame, one at a time. A gman that exits non-zero stops the run, names the frame
-and leaves the frames already rendered.
+Each rendered frame prints `<png> (<seconds> s)`. The run ends with
+`<name>: N frames, R rendered, S skipped` and the movie's path.
 
 ## When a frame is skipped
 
-A frame is skipped when its PNG exists and the RIB just generated is byte for byte the RIB on
-record in `build/frames/`. That record exists only for a frame whose gman exited 0: rendering a
-frame removes its old record and PNG first, so a frame whose render failed or was interrupted
-renders again on the next run. Changing the template, a channel, the frame count or the renderer
-re-renders every frame whose RIB it changes.
+A frame is skipped when all three hold: its PNG exists; its record is byte for byte the frame file
+just generated; and its command record equals the expanded command line. The records exist only for
+a frame whose command exited 0 and left its PNG: rendering a frame removes its record, command
+record and PNG first, so a frame whose render failed or was interrupted renders again on the next
+run. Changing the template, a channel, the frame count, the command or a parameter re-renders every
+frame whose frame file or expanded command it changes. A record left by an older gstudio has no
+command record, so its frame renders once more.
 
 A change to a file the template reads, an asset or a light, is not detected. Run
 `gstudio clean <name>` after one.
+
+## Clean
+
+`gstudio clean <name>` removes the files that `render` wrote per frame: the records, the command
+records and the pending frame files in `build/frames/`, the PNGs in `renders/<name>/frames/` at any
+digit width and the partial movie an interrupted encode leaves. It removes
+`renders/<name>/frames/` once that is empty. Movies stay, and so do the files of every other
+animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor
+`gstudio.json`, so it also cleans up after a deleted animation.
 
 ## License
 

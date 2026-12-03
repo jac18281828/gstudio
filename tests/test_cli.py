@@ -28,12 +28,27 @@ class CommandLineTest(ProjectCase):
         self.assertTrue((self.root / "renders/spin/spin_v001.mp4").is_file())
         self.assertIn("8 frames, 8 rendered, 0 skipped", done.stdout)
 
-    def test_renderer_defaults_to_the_ray_tracer_and_env_overrides_it(self):
+    def test_environment_reaches_a_declared_parameter(self):
+        self.write_project(
+            render=f"{self.command} {{GSTUDIO_TEST_OPT}}",
+            parameters={"GSTUDIO_TEST_OPT": "default"},
+        )
         self.write_anim()
         self.run_gstudio("render", "spin")
-        self.run_gstudio("render", "spin", RENDERER="gmanpathtracer")
-        renderers = [call["renderer"] for call in self.calls()]
-        self.assertEqual(renderers, ["gmanraytracer"] * 8 + ["gmanpathtracer"] * 8)
+        self.run_gstudio("render", "spin", GSTUDIO_TEST_OPT="other")
+        values = [call["argv"][2] for call in self.calls()]
+        self.assertEqual(values, ["default"] * 8 + ["other"] * 8)
+
+    def test_the_command_output_passes_through_in_order(self):
+        self.write_anim()
+        self.configure_stub(chatter=True)
+        done = self.run_gstudio("render", "spin")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = done.stdout.splitlines()
+        self.assertEqual(lines[0], "stub says 1")
+        self.assertRegex(lines[1], r"^renders/spin/frames/spin_f0001\.png \(")
+        self.assertEqual(lines[2], "stub says 2")
+        self.assertEqual(done.stderr.splitlines(), [f"stub warns {n}" for n in range(1, 9)])
 
     def assert_one_line_error(self, done, pattern):
         self.assertEqual(done.returncode, 1)
@@ -42,7 +57,11 @@ class CommandLineTest(ProjectCase):
         self.assertEqual(done.stderr[-1], "\n")
 
     def test_missing_animation(self):
+        self.write_project()
         self.assert_one_line_error(self.run_gstudio("render", "nope"), "^gstudio: no animation")
+
+    def test_missing_gstudio_json(self):
+        self.assert_one_line_error(self.run_gstudio("render", "nope"), r"^gstudio: gstudio\.json")
 
     def test_include_is_a_line_not_a_traceback(self):
         self.write_anim(template='${ROT}\n{% include "x" %}\n')
@@ -60,7 +79,7 @@ class CommandLineTest(ProjectCase):
         self.write_anim(anim={**ANIM, "fps": 4.5})
         self.assert_one_line_error(self.run_gstudio("render", "spin"), r'^gstudio: .*"fps"')
 
-    def test_failed_gman_exits_non_zero_naming_the_frame(self):
+    def test_failed_command_exits_non_zero_naming_the_frame(self):
         self.write_anim()
         self.configure_stub(fail_frames=[2])
         self.assert_one_line_error(self.run_gstudio("render", "spin"), "^gstudio: frame 2:")
