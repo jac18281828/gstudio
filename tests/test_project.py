@@ -54,7 +54,19 @@ class ConfigurationErrorTest(ProjectCase):
                 self.assert_refused(config(render=value), '"render"')
 
     def test_template_missing_blank_or_not_one_path_component(self):
-        for value in (None, "", "  ", 3, "a/b", "/shot.ribt", "../shot.ribt", "..", ".", "a/"):
+        for value in (
+            None,
+            "",
+            "  ",
+            3,
+            "a/b",
+            "/shot.ribt",
+            "../shot.ribt",
+            "..",
+            ".",
+            "a/",
+            "a\0b",
+        ):
             with self.subTest(template=value):
                 self.assert_refused(config(template=value), '"template"')
 

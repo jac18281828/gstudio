@@ -248,7 +248,7 @@ class OutputTest(CleanCase):
 
     def test_environment_variables_play_no_part(self):
         self.plant("build/frames/spin_f0001.rib")
-        done = self.run_gstudio("clean", "spin", GMAN="/no/such/gman", RENDERER="none")
+        done = self.run_gstudio("clean", "spin", GSTUDIO_TEST_OPT="none")
         self.assertEqual((done.returncode, done.stdout), (0, "spin: removed 1 files\n"))
 
 

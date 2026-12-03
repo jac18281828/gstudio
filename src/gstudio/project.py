@@ -45,8 +45,8 @@ def fail(message: str) -> GstudioError:
     return GstudioError(f"{CONFIG_FILE}: {message}")
 
 
-def is_blank_string(value) -> bool:
-    return not isinstance(value, str) or not value.strip()
+def is_nonblank_string(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def parse_command(text: str) -> tuple[str | Placeholder, ...]:
@@ -70,9 +70,9 @@ def parse_command(text: str) -> tuple[str | Placeholder, ...]:
 
 
 def check_template(value) -> str:
-    if is_blank_string(value):
+    if not is_nonblank_string(value):
         raise fail('"template" is a non-blank string naming a file in anims/NAME/')
-    if "/" in value or value in (".", ".."):
+    if "/" in value or "\0" in value or value in (".", ".."):
         raise fail(f'"template" is one path component, not "{value}"')
     return value
 
@@ -106,7 +106,7 @@ def read_config(root: Path) -> dict:
 
 def load_project(root: Path, environ: Mapping[str, str]) -> Project:
     data = read_config(root)
-    if is_blank_string(data.get("render")):
+    if not is_nonblank_string(data.get("render")):
         raise fail('"render" is a non-blank string, the command that renders one frame')
     template = check_template(data.get("template"))
     declared = check_parameters(data.get("parameters", {}))
