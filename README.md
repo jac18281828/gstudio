@@ -68,7 +68,7 @@ with `Display "<output>" "file" "rgba"`, holds the frame file's content and runs
 ### The command
 
 `render` is a template. It runs through the shell (`/bin/sh -c`), from the project's root, once per
-frame in order, with the environment gstudio inherited; its stdout and stderr pass through. These
+frame, with the environment gstudio inherited; its stdout and stderr pass through. These
 placeholders expand before it runs:
 
 | Placeholder | Value |
@@ -207,11 +207,20 @@ The run starts with `<name>: N frames, R to render, C up to date`. Each rendered
 line when it finishes:
 
 ```
-frame 374/480  2.7 s  elapsed 0:03  left 4:46  ETA Fri 14:32
+frame 374  374/480 done  2.7 s  elapsed 0:03  left 2:23  ETA Fri 14:32
 ```
 
-`left` and `ETA` average the frames rendered in this run over the frames still to render. The run
+`left` and `ETA` average the frames rendered in this run over the frames still to render, shared
+among the frames rendering at once. The run
 ends with `<name>: N frames, R rendered, S skipped`, `encoding N frames` and the movie's path.
+
+## Frames at once
+
+`gstudio render <name>` keeps two frames rendering at once; `-j N`, from 1 to 4, changes that.
+Frame 1 renders alone first, since every other frame must match its size. Frames start in order and
+may finish in any order, and their commands' output interleaves. A command must not share a scratch
+file between frames; use `-j 1` for one that does. A failed frame starts no more frames, and those
+already rendering finish and are kept.
 
 ## When a frame is skipped
 

@@ -3,7 +3,8 @@
 import re
 import subprocess
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
@@ -17,6 +18,8 @@ from gstudio.project import Project, load_project
 
 ANIMATION_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MIN_DIGITS = 4
+DEFAULT_JOBS = 2
+MAX_JOBS = 4
 
 
 def check_name(name: str) -> None:
@@ -91,20 +94,73 @@ def plan_frames(
     return frames
 
 
-def render_frame(root: Path, frame: Frame, out: TextIO) -> None:
+def render_frame(root: Path, frame: Frame) -> float:
+    """Render one frame, record it and return the seconds it took."""
+    started = time.monotonic()
     (root / frame.record).unlink(missing_ok=True)
     (root / frame.command_record).unlink(missing_ok=True)
     (root / frame.png).unlink(missing_ok=True)
     (root / frame.pending).write_bytes(frame.text)
-    out.flush()
     run_command(root, frame.command, frame.number)
     if not (root / frame.png).exists():
         raise GstudioError(f"frame {frame.number}: the render command wrote no {frame.png}")
     (root / frame.pending).replace(root / frame.record)
     (root / frame.command_record).write_bytes(frame.command.encode())
+    return time.monotonic() - started
 
 
-def render(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> Path:
+def render_in_parallel(
+    root: Path, frames: list[Frame], jobs: int, finished: Callable[[Frame, float], None]
+) -> None:
+    """Keep up to jobs frames rendering; after a failure start no more, then raise it."""
+    queue = iter(frames)
+    running = {}
+    failure = None
+    with ThreadPoolExecutor(jobs) as pool:
+        while True:
+            while failure is None and len(running) < jobs and (frame := next(queue, None)):
+                running[pool.submit(render_frame, root, frame)] = frame
+            if not running:
+                break
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in sorted(done, key=lambda future: running[future].number):
+                frame = running.pop(future)
+                try:
+                    finished(frame, future.result())
+                except Exception as error:
+                    failure = failure or error
+    if failure:
+        raise failure
+
+
+def render_frames(
+    root: Path, frames: list[Frame], stale: list[Frame], jobs: int, progress: Progress
+) -> None:
+    """Render the stale frames, frame 1 alone first since every other frame must match its size."""
+    first = frames[0]
+    rest = [frame for frame in stale if frame.number != first.number]
+    if len(rest) < len(stale):
+        progress.report(first.number, render_frame(root, first))
+    size = check_size(root / first.png)
+
+    def check(frame: Frame) -> None:
+        if png_size(root / frame.png) != size:
+            raise GstudioError(f"{frame.png}: size differs from frame 1")
+
+    def finished(frame: Frame, seconds: float) -> None:
+        progress.report(frame.number, seconds)
+        check(frame)
+
+    waiting = {frame.number for frame in rest}
+    for frame in frames[1:]:
+        if frame.number not in waiting:
+            check(frame)
+    render_in_parallel(root, rest, jobs, finished)
+
+
+def render(
+    root: Path, name: str, environ: Mapping[str, str], out: TextIO, jobs: int = DEFAULT_JOBS
+) -> Path:
     check_name(name)
     project = load_project(root, environ)
     source = Path("anims") / name
@@ -126,26 +182,16 @@ def render(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> Pa
     (root / rib_dir).mkdir(parents=True, exist_ok=True)
 
     frames = plan_frames(project, name, bodies, png_dir, rib_dir, digits)
-    stale = sum(not frame.is_current(root) for frame in frames)
-    current = len(frames) - stale
-    print(f"{name}: {len(frames)} frames, {stale} to render, {current} up to date", file=out)
-    progress = Progress(len(frames), stale, out)
+    stale = [frame for frame in frames if not frame.is_current(root)]
+    current = len(frames) - len(stale)
+    print(
+        f"{name}: {len(frames)} frames, {len(stale)} to render, {current} up to date",
+        file=out,
+        flush=True,
+    )
+    render_frames(root, frames, stale, jobs, Progress(len(frames), len(stale), jobs, out))
 
-    rendered = skipped = 0
-    for frame in frames:
-        if frame.is_current(root):
-            skipped += 1
-        else:
-            started = time.monotonic()
-            render_frame(root, frame, out)
-            progress.report(frame.number, time.monotonic() - started)
-            rendered += 1
-        if frame.number == 1:
-            first_size = check_size(root / frame.png)
-        elif png_size(root / frame.png) != first_size:
-            raise GstudioError(f"{frame.png}: size differs from frame 1")
-
-    print(f"{name}: {animation.frames} frames, {rendered} rendered, {skipped} skipped", file=out)
+    print(f"{name}: {len(frames)} frames, {len(stale)} rendered, {current} skipped", file=out)
     print(f"encoding {animation.frames} frames", file=out, flush=True)
     movie = encode(root, renders, name, animation.fps, animation.frames, digits)
     print(movie.relative_to(root), file=out)

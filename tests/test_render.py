@@ -252,7 +252,7 @@ class CommandTest(ProjectCase):
         for number, line in enumerate(lines[1 : FRAMES + 1], start=1):
             self.assertRegex(
                 line,
-                rf"^frame {number}/{FRAMES}  \d+\.\d s  elapsed \d+:\d\d"
+                rf"^frame {number}  {number}/{FRAMES} done  \d+\.\d s  elapsed \d+:\d\d"
                 r"  left \d+:\d\d  ETA \w{3} \d\d:\d\d$",
             )
         self.assertIn("left 0:00", lines[FRAMES])
@@ -269,8 +269,8 @@ class CommandTest(ProjectCase):
         _, output = self.render()
         lines = output.splitlines()
         self.assertEqual(lines[0], f"spin: {FRAMES} frames, 3 to render, 5 up to date")
-        for number, line in zip((3, 5, 6), lines[1:4], strict=True):
-            self.assertTrue(line.startswith(f"frame {number}/{FRAMES}  "), line)
+        for number, done, line in zip((3, 5, 6), (6, 7, 8), lines[1:4], strict=True):
+            self.assertTrue(line.startswith(f"frame {number}  {done}/{FRAMES} done  "), line)
         self.assertNotIn("  0.0 s", lines[1])
         self.assertIn("left 0:00", lines[3])
 

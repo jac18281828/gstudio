@@ -13,12 +13,20 @@ class CommandLineTest(ProjectCase):
             ("clean", "a", "b"),
             ("play", "a"),
             ("--help",),
+            ("render", "-j", "a"),
+            ("render", "a", "-j"),
+            ("render", "-j", "0", "a"),
+            ("render", "-j", "5", "a"),
+            ("render", "-j", "two", "a"),
+            ("clean", "-j", "2", "a"),
         )
         for args in lines:
             with self.subTest(args=args):
                 done = self.run_gstudio(*args)
                 self.assertEqual(done.returncode, 2)
-                self.assertEqual(done.stderr, "usage: gstudio render|clean NAME\n")
+                self.assertEqual(
+                    done.stderr, "usage: gstudio render [-j 1-4] NAME | gstudio clean NAME\n"
+                )
                 self.assertEqual(done.stdout, "")
 
     def test_success_writes_the_movie(self):
@@ -27,6 +35,13 @@ class CommandLineTest(ProjectCase):
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertTrue((self.root / "renders/spin/spin_v001.mp4").is_file())
         self.assertIn("8 frames, 8 rendered, 0 skipped", done.stdout)
+
+    def test_the_job_count_may_come_before_or_after_the_name(self):
+        self.write_anim()
+        for args in (("-j", "4", "spin"), ("spin", "-j", "1")):
+            with self.subTest(args=args):
+                done = self.run_gstudio("render", *args)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     def test_environment_reaches_a_declared_parameter(self):
         self.write_project(
@@ -42,11 +57,11 @@ class CommandLineTest(ProjectCase):
     def test_the_command_output_passes_through_in_order(self):
         self.write_anim()
         self.configure_stub(chatter=True)
-        done = self.run_gstudio("render", "spin")
+        done = self.run_gstudio("render", "-j", "1", "spin")
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
         self.assertEqual(lines[1], "stub says 1")
-        self.assertRegex(lines[2], r"^frame 1/8  ")
+        self.assertRegex(lines[2], r"^frame 1  1/8 done  ")
         self.assertEqual(lines[3], "stub says 2")
         self.assertEqual(done.stderr.splitlines(), [f"stub warns {n}" for n in range(1, 9)])
 

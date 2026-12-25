@@ -1,6 +1,6 @@
 """Animate a render project: render a shot template once per frame and join the frames.
 
-usage: gstudio render|clean NAME
+usage: gstudio render [-j 1-4] NAME | gstudio clean NAME
 
 A render project, RenderMan for one, keeps the files its renderer reads and a shot template per
 animation. Run gstudio from the project's root, which holds gstudio.json and anims/NAME/ with two
@@ -24,7 +24,7 @@ JSON object with these keys and no others:
   }
 
 That is one project's command, shown as an example. render is a template that runs through
-/bin/sh -c, from the project's root, once per frame in order, with gstudio's environment and its
+/bin/sh -c, from the project's root, once per frame, with gstudio's environment and its
 stdout and stderr passing through. These placeholders expand before it runs:
 
   {input}     build/frames/NAME_fNNNN.pending.rib, the frame file
@@ -47,9 +47,15 @@ with an error naming the frame and leaves the frames already rendered.
 For each frame render writes the rendered template, and nothing else, to
 build/frames/NAME_fNNNN.pending.rib, and runs the command. The command adds whatever its renderer
 needs: a Display line, an option, a driver. Frames number from 1 and pad to four digits, or to the
-width of the frame count if wider. render first prints how many frames it has to render; each
-rendered frame then prints its number, the seconds it took, the time elapsed, the time left and the
-time the last frame should finish.
+width of the frame count if wider.
+
+render keeps two frames rendering at once, or the number -j gives, from 1 to 4. Frame 1 renders
+alone first, since every other frame must match its size. Frames start in order and may finish in
+any order, and their commands' output interleaves, so a command must not share a scratch file
+between frames; -j 1 renders one at a time. A failed frame starts no more; those already rendering
+finish and are kept. render first prints how many frames it has to render; each rendered frame then
+prints its number, how many frames are done, the seconds it took, the time elapsed, the time left
+and the time the last frame should finish.
 After every frame exists render writes renders/NAME/NAME_vNNN.mp4, the next free version, H.264 in
 yuv420p at the animation's frame rate, from exactly the N frames of the animation. A movie is
 never overwritten. Each frame is composited over opaque black honouring straight alpha, and the

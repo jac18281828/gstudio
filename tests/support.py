@@ -120,9 +120,9 @@ class ProjectCase(unittest.TestCase):
         if not (self.root / "gstudio.json").exists():
             self.write_project()
 
-    def render(self, name="spin", environ=None):
+    def render(self, name="spin", environ=None, jobs=1):
         out = io.StringIO()
-        movie = render(self.root, name, environ or {}, out)
+        movie = render(self.root, name, environ or {}, out, jobs)
         return movie, out.getvalue()
 
     def run_gstudio(self, *args, **env):
