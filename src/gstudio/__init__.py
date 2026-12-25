@@ -62,7 +62,8 @@ never overwritten. Each frame is composited over opaque black honouring straight
 frame size must be even.
 
 render --frame N renders only frame N, to the PNG a full render would write, even if that frame is
-up to date, and makes no movie. It prints the PNG with its seconds.
+up to date, and makes no movie. It prints the PNG with its seconds. After a changed asset or light
+the other frames are still old: run gstudio clean NAME before the next full render.
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
 the frames up to date and to render, and a guess at the render time and the size of all the frames.
@@ -76,8 +77,8 @@ renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/ once e
 every movie, build/frames/ and any other animation's files. It prints "NAME: removed N files" and
 needs neither anims/NAME/ nor gstudio.json.
 
-A frame is skipped when all three hold: its PNG exists; its frame file is byte for byte the record
-build/frames/NAME_fNNNN.rib; and the expanded command line equals the command record
+A full render skips a frame when all three hold: its PNG exists; its frame file is byte for byte the
+record build/frames/NAME_fNNNN.rib; and the expanded command line equals the command record
 build/frames/NAME_fNNNN.cmd. The records exist only for a frame whose command exited 0 and left its
 PNG. Rendering a frame removes its record, command record and PNG first, so a changed template,
 command or parameter re-renders every frame it changes. A change to a file the template reads, an

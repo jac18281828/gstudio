@@ -229,7 +229,8 @@ already rendering finish and are kept.
 
 `gstudio render <name> --frame N` renders only frame N, to the PNG a full render would write, and
 makes no movie. It renders even an up-to-date frame, so a preview shows changed assets and lights,
-and prints `<png> (<seconds> s)`.
+and prints `<png> (<seconds> s)`. The other frames keep the old asset, so run `gstudio clean <name>`
+before the next full render.
 
 ## Summary
 
@@ -247,13 +248,13 @@ seconds, the size from their PNGs.
 
 ## When a frame is skipped
 
-A frame is skipped when all three hold: its PNG exists; its record is byte for byte the frame file
-just generated; and its command record equals the expanded command line. The records exist only for
-a frame whose command exited 0 and left its PNG: rendering a frame removes its record, command
-record and PNG first, so a frame whose render failed or was interrupted renders again on the next
-run. Changing the template, a channel, the frame count, the command or a parameter re-renders every
-frame whose frame file or expanded command it changes. A record left by an older gstudio has no
-command record, so its frame renders once more.
+A full render skips a frame when all three hold: its PNG exists; its record is byte for byte the
+frame file just generated; and its command record equals the expanded command line. The records
+exist only for a frame whose command exited 0 and left its PNG: rendering a frame removes its
+record, command record and PNG first, so a frame whose render failed or was interrupted renders
+again on the next run. Changing the template, a channel, the frame count, the command or a parameter
+re-renders every frame whose frame file or expanded command it changes. A record left by an older
+gstudio has no command record, so its frame renders once more.
 
 A change to a file the template reads, an asset or a light, is not detected. Run
 `gstudio clean <name>` after one.
