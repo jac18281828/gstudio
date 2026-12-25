@@ -4,6 +4,7 @@ usage: uv run python -I -m unittest discover -s tests
 """
 
 import io
+import time
 import unittest
 from unittest import mock
 
@@ -25,3 +26,10 @@ class ProgressTest(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertTrue(lines[0].startswith("frame 7/10  2.0 s  elapsed 0:02  left 0:06  ETA "))
         self.assertTrue(lines[1].startswith("frame 8/10  4.0 s  elapsed 0:06  left 0:06  ETA "))
+
+    def test_the_estimate_gives_the_local_time_the_last_frame_should_finish(self):
+        out = io.StringIO()
+        now = time.mktime((2026, 12, 25, 14, 30, 0, 0, 0, -1))
+        with mock.patch("time.time", return_value=now):
+            Progress(frames=10, stale=4, out=out).report(7, 1200.0)
+        self.assertTrue(out.getvalue().endswith("left 1:00:00  ETA Fri 15:30\n"))

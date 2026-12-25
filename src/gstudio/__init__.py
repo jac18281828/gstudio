@@ -49,7 +49,7 @@ build/frames/NAME_fNNNN.pending.rib, and runs the command. The command adds what
 needs: a Display line, an option, a driver. Frames number from 1 and pad to four digits, or to the
 width of the frame count if wider. render first prints how many frames it has to render; each
 rendered frame then prints its number, the seconds it took, the time elapsed, the time left and the
-expected finish.
+time the last frame should finish.
 After every frame exists render writes renders/NAME/NAME_vNNN.mp4, the next free version, H.264 in
 yuv420p at the animation's frame rate, from exactly the N frames of the animation. A movie is
 never overwritten. Each frame is composited over opaque black honouring straight alpha, and the

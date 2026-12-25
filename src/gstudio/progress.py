@@ -1,4 +1,4 @@
-"""Report each rendered frame with the time it took and when the run should finish.
+"""Report each rendered frame with the time it took and when the last frame should finish.
 
 usage: Progress(frames, stale, out).report(frame, seconds)
 """

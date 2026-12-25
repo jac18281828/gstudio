@@ -260,6 +260,20 @@ class CommandTest(ProjectCase):
         self.assertEqual(lines[FRAMES + 2], f"encoding {FRAMES} frames")
         self.assertEqual(lines[FRAMES + 3], "renders/spin/spin_v001.mp4")
 
+    def test_a_partial_rerender_reports_only_the_frames_it_renders(self):
+        self.write_project(render=f"sleep 0.3; {self.command}")
+        self.write_anim()
+        self.render()
+        for number in (3, 5, 6):
+            (self.root / f"renders/spin/frames/spin_f{number:04d}.png").unlink()
+        _, output = self.render()
+        lines = output.splitlines()
+        self.assertEqual(lines[0], f"spin: {FRAMES} frames, 3 to render, 5 up to date")
+        for number, line in zip((3, 5, 6), lines[1:4], strict=True):
+            self.assertTrue(line.startswith(f"frame {number}/{FRAMES}  "), line)
+        self.assertNotIn("  0.0 s", lines[1])
+        self.assertIn("left 0:00", lines[3])
+
 
 class UpFrontErrorsTest(ProjectCase):
     def assert_fails_before_render(self, pattern):

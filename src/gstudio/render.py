@@ -47,6 +47,10 @@ def render_bodies(template: ShotTemplate, animation: Animation) -> list[str]:
     return bodies
 
 
+def pending_path(stem: Path) -> Path:
+    return stem.with_suffix(".pending.rib")
+
+
 @dataclass(frozen=True)
 class Frame:
     number: int
@@ -61,7 +65,7 @@ class Frame:
 
     @property
     def pending(self) -> Path:
-        return self.stem.with_suffix(".pending.rib")
+        return pending_path(self.stem)
 
     @property
     def command_record(self) -> Path:
@@ -82,8 +86,7 @@ def plan_frames(
     for number, body in enumerate(bodies, start=1):
         stem = f"{name}_f{number:0{digits}d}"
         png = png_dir / f"{stem}.png"
-        pending = (rib_dir / stem).with_suffix(".pending.rib")
-        command = project.command_line(pending, png, number, name)
+        command = project.command_line(pending_path(rib_dir / stem), png, number, name)
         frames.append(Frame(number, png, rib_dir / stem, body.encode(), command))
     return frames
 
