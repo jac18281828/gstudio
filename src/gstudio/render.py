@@ -3,7 +3,7 @@
 import re
 import subprocess
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,9 +40,11 @@ def holds(path: Path, content: bytes) -> bool:
     return path.is_file() and path.read_bytes() == content
 
 
-def render_bodies(template: ShotTemplate, animation: Animation) -> list[str]:
+def render_bodies(
+    template: ShotTemplate, animation: Animation, numbers: Iterable[int]
+) -> list[str]:
     bodies = []
-    for frame in range(1, animation.frames + 1):
+    for frame in numbers:
         try:
             bodies.append(template.render(animation.context(frame)))
         except GstudioError as error:
@@ -74,6 +76,10 @@ class Frame:
     def command_record(self) -> Path:
         return self.stem.with_suffix(".cmd")
 
+    @property
+    def time_record(self) -> Path:
+        return self.stem.with_suffix(".time")
+
     def is_current(self, root: Path) -> bool:
         return (
             (root / self.png).exists()
@@ -82,16 +88,55 @@ class Frame:
         )
 
 
-def plan_frames(
-    project: Project, name: str, bodies: list[str], png_dir: Path, rib_dir: Path, digits: int
-) -> list[Frame]:
-    frames = []
-    for number, body in enumerate(bodies, start=1):
-        stem = f"{name}_f{number:0{digits}d}"
-        png = png_dir / f"{stem}.png"
-        command = project.command_line(pending_path(rib_dir / stem), png, number, name)
-        frames.append(Frame(number, png, rib_dir / stem, body.encode(), command))
-    return frames
+@dataclass(frozen=True)
+class Shot:
+    name: str
+    project: Project
+    animation: Animation
+    template: ShotTemplate
+
+    @property
+    def digits(self) -> int:
+        return max(MIN_DIGITS, len(str(self.animation.frames)))
+
+    @property
+    def renders(self) -> Path:
+        return Path("renders") / self.name
+
+    def plan(self, numbers: Iterable[int]) -> list[Frame]:
+        numbers = list(numbers)
+        bodies = render_bodies(self.template, self.animation, numbers)
+        frames = []
+        for number, body in zip(numbers, bodies, strict=True):
+            stem = f"{self.name}_f{number:0{self.digits}d}"
+            png = self.renders / "frames" / f"{stem}.png"
+            path = Path("build") / "frames" / stem
+            command = self.project.command_line(pending_path(path), png, number, self.name)
+            frames.append(Frame(number, png, path, body.encode(), command))
+        return frames
+
+    def plan_all(self) -> list[Frame]:
+        return self.plan(range(1, self.animation.frames + 1))
+
+
+def load_shot(root: Path, name: str, environ: Mapping[str, str]) -> Shot:
+    check_name(name)
+    project = load_project(root, environ)
+    source = Path("anims") / name
+    if not (root / source).is_dir():
+        raise GstudioError(f"no animation: {source}")
+    animation = load_animation(root / source / "anim.json")
+    template_path = source / project.template
+    template = ShotTemplate(root / template_path, str(template_path))
+    unread = sorted(set(animation.channels) - template.names())
+    if unread:
+        raise GstudioError(f'{template_path}: never reads channel "{unread[0]}"')
+    return Shot(name, project, animation, template)
+
+
+def make_directories(root: Path, frame: Frame) -> None:
+    (root / frame.png.parent).mkdir(parents=True, exist_ok=True)
+    (root / frame.stem.parent).mkdir(parents=True, exist_ok=True)
 
 
 def render_frame(root: Path, frame: Frame) -> float:
@@ -99,6 +144,7 @@ def render_frame(root: Path, frame: Frame) -> float:
     (root / frame.record).unlink(missing_ok=True)
     (root / frame.command_record).unlink(missing_ok=True)
     (root / frame.png).unlink(missing_ok=True)
+    (root / frame.time_record).unlink(missing_ok=True)
     (root / frame.pending).write_bytes(frame.text)
     run_command(root, frame.command, frame.number)
     if not (root / frame.png).exists():
@@ -106,9 +152,10 @@ def render_frame(root: Path, frame: Frame) -> float:
     return time.monotonic() - started
 
 
-def record_frame(root: Path, frame: Frame) -> None:
+def record_frame(root: Path, frame: Frame, seconds: float) -> None:
     (root / frame.pending).replace(root / frame.record)
     (root / frame.command_record).write_bytes(frame.command.encode())
+    (root / frame.time_record).write_text(f"{seconds:.3f}")
 
 
 def render_in_parallel(
@@ -141,7 +188,7 @@ def render_frames(
     rest = [frame for frame in stale if frame.number != first.number]
     if len(rest) < len(stale):
         seconds = render_frame(root, first)
-        record_frame(root, first)
+        record_frame(root, first, seconds)
         progress.report(first.number, seconds)
     size = check_size(root / first.png)
 
@@ -150,7 +197,7 @@ def render_frames(
             raise GstudioError(f"{frame.png}: size differs from frame 1")
 
     def finished(frame: Frame, seconds: float) -> None:
-        record_frame(root, frame)
+        record_frame(root, frame, seconds)
         progress.report(frame.number, seconds)
         check(frame)
 
@@ -161,30 +208,33 @@ def render_frames(
     render_in_parallel(root, rest, jobs, finished)
 
 
+def render_one(root: Path, name: str, environ: Mapping[str, str], number: int, out: TextIO) -> Path:
+    """Render a single frame, unless it is up to date, and no movie."""
+    shot = load_shot(root, name, environ)
+    if not 1 <= number <= shot.animation.frames:
+        raise GstudioError(f"{name} has frames 1 to {shot.animation.frames}, not {number}")
+    [frame] = shot.plan([number])
+    if frame.is_current(root):
+        note = "up to date"
+    else:
+        make_directories(root, frame)
+        out.flush()
+        seconds = render_frame(root, frame)
+        record_frame(root, frame, seconds)
+        note = f"{seconds:.1f} s"
+    check_size(root / frame.png)
+    print(f"{frame.png} ({note})", file=out)
+    return root / frame.png
+
+
 def render(
     root: Path, name: str, environ: Mapping[str, str], out: TextIO, jobs: int = DEFAULT_JOBS
 ) -> Path:
-    check_name(name)
-    project = load_project(root, environ)
-    source = Path("anims") / name
-    if not (root / source).is_dir():
-        raise GstudioError(f"no animation: {source}")
-    animation = load_animation(root / source / "anim.json")
-    template_path = source / project.template
-    template = ShotTemplate(root / template_path, str(template_path))
-    unread = sorted(set(animation.channels) - template.names())
-    if unread:
-        raise GstudioError(f'{template_path}: never reads channel "{unread[0]}"')
-    bodies = render_bodies(template, animation)
+    shot = load_shot(root, name, environ)
+    animation, renders, digits = shot.animation, shot.renders, shot.digits
+    frames = shot.plan_all()
+    make_directories(root, frames[0])
 
-    digits = max(MIN_DIGITS, len(str(animation.frames)))
-    renders = Path("renders") / name
-    png_dir = renders / "frames"
-    rib_dir = Path("build") / "frames"
-    (root / png_dir).mkdir(parents=True, exist_ok=True)
-    (root / rib_dir).mkdir(parents=True, exist_ok=True)
-
-    frames = plan_frames(project, name, bodies, png_dir, rib_dir, digits)
     stale = [frame for frame in frames if not frame.is_current(root)]
     current = len(frames) - len(stale)
     print(

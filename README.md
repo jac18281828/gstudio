@@ -38,6 +38,8 @@ conditional drops only what the template itself reads.
 ```sh
 gstudio render turntable
 RENDERER=gmanpathtracer gstudio render turntable   # f3 declares RENDERER, see below
+gstudio render turntable --frame 60                # one frame, no movie
+gstudio summary turntable                          # frames, time and disk use
 gstudio clean turntable                            # remove its frames; the next render renders all
 ```
 
@@ -194,6 +196,7 @@ For animation `<name>`, frame k of N:
 | `build/frames/<name>_f<k>.pending.rib` | the frame file while its command runs: the rendered template and nothing else |
 | `build/frames/<name>_f<k>.rib` | the record: the frame file of a frame whose command succeeded |
 | `build/frames/<name>_f<k>.cmd` | the command record: that frame's expanded command line |
+| `build/frames/<name>_f<k>.time` | the seconds that frame took, for `summary` |
 | `renders/<name>/frames/<name>_f<k>.png` | the command's render |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
@@ -222,6 +225,24 @@ may finish in any order, and their commands' output interleaves. A command must 
 file between frames; use `-j 1` for one that does. A failed frame starts no more frames, and those
 already rendering finish and are kept.
 
+## One frame
+
+`gstudio render <name> --frame N` renders only frame N, to the PNG a full render would write, under
+the same skip rule, and makes no movie. It prints `<png> (<seconds> s)` or `<png> (up to date)`.
+
+## Summary
+
+`gstudio summary <name>` renders and writes nothing:
+
+```
+turntable: 120 frames, 24 fps, 5 s
+render: 6 up to date, 114 to render
+time: 1.6 s a frame, about 1:31 for the 114 left, 2 at once
+disk: 6 frames 12 MB, about 240 MB for all 120; 1 movies 3 MB
+```
+
+The estimate averages the seconds recorded for rendered frames, so it needs one.
+
 ## When a frame is skipped
 
 A frame is skipped when all three hold: its PNG exists; its record is byte for byte the frame file
@@ -238,7 +259,7 @@ A change to a file the template reads, an asset or a light, is not detected. Run
 ## Clean
 
 `gstudio clean <name>` removes the files that `render` wrote per frame: the records, the command
-records and the pending frame files in `build/frames/`, the PNGs in `renders/<name>/frames/` at any
+records, times and pending frame files in `build/frames/`, the PNGs in `renders/<name>/frames/` at any
 digit width and the partial movie an interrupted encode leaves. It removes
 `renders/<name>/frames/` once that is empty. Movies stay, and so do the files of every other
 animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor

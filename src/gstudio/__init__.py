@@ -1,6 +1,6 @@
 """Animate a render project: render a shot template once per frame and join the frames.
 
-usage: gstudio render [-j 1-4] NAME | gstudio clean NAME
+usage: gstudio render [-j 1-4 | --frame N] NAME | gstudio summary|clean NAME
 
 A render project, RenderMan for one, keeps the files its renderer reads and a shot template per
 animation. Run gstudio from the project's root, which holds gstudio.json and anims/NAME/ with two
@@ -61,8 +61,16 @@ yuv420p at the animation's frame rate, from exactly the N frames of the animatio
 never overwritten. Each frame is composited over opaque black honouring straight alpha, and the
 frame size must be even.
 
+render --frame N renders only frame N, to the PNG a full render would write, under the same skip
+rule, and makes no movie. It prints the PNG with its seconds or "up to date".
+
+gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
+the frames up to date and to render, the estimated time and the disk used by frames and movies. The
+estimate averages the seconds recorded for each rendered frame in build/frames/NAME_fNNNN.time, at
+two frames at once, so it needs one rendered frame.
+
 gstudio clean NAME removes what NAME's renders left per frame, so the next render renders every
-frame: build/frames/NAME_f<digits>.rib, NAME_f<digits>.pending.rib and NAME_f<digits>.cmd, the
+frame: build/frames/NAME_f<digits>.rib, .pending.rib, .cmd and .time, the
 frames renders/NAME/frames/NAME_f<digits>.png at any digit width and an interrupted encode's
 renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/ once empty and leaves
 every movie, build/frames/ and any other animation's files. It prints "NAME: removed N files" and

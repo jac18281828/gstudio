@@ -1,42 +1,69 @@
 """The gstudio command line."""
 
 import os
+import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from gstudio.clean import clean
-from gstudio.render import DEFAULT_JOBS, MAX_JOBS, render
+from gstudio.render import DEFAULT_JOBS, MAX_JOBS, render, render_one
+from gstudio.summary import summary
 
-USAGE = f"usage: gstudio render [-j 1-{MAX_JOBS}] NAME | gstudio clean NAME"
+USAGE = f"usage: gstudio render [-j 1-{MAX_JOBS} | --frame N] NAME | gstudio summary|clean NAME"
 JOB_COUNTS = tuple(str(jobs) for jobs in range(1, MAX_JOBS + 1))
+FRAME_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 
 
-def parse(args: list[str]) -> tuple[str, str, int] | None:
-    if not args or args[0] not in ("render", "clean"):
+@dataclass(frozen=True)
+class Request:
+    command: str
+    name: str
+    jobs: int = DEFAULT_JOBS
+    frame: int | None = None
+
+
+def parse(args: list[str]) -> Request | None:
+    if not args or args[0] not in ("render", "summary", "clean"):
         return None
     command, *rest = args
-    jobs = DEFAULT_JOBS
-    if command == "render" and "-j" in rest:
-        at = rest.index("-j")
-        value = rest[at + 1 : at + 2]
-        if not value or value[0] not in JOB_COUNTS:
+    options = {}
+    if command == "render":
+        for flag in ("-j", "--frame"):
+            if flag in rest:
+                at = rest.index(flag)
+                value = rest[at + 1 : at + 2]
+                if not value:
+                    return None
+                options[flag] = value[0]
+                del rest[at : at + 2]
+    if len(rest) != 1 or len(options) > 1:
+        return None
+    if "-j" in options:
+        jobs = options["-j"]
+        return Request(command, rest[0], jobs=int(jobs)) if jobs in JOB_COUNTS else None
+    if "--frame" in options:
+        frame = options["--frame"]
+        if not FRAME_NUMBER.fullmatch(frame):
             return None
-        jobs = int(value[0])
-        del rest[at : at + 2]
-    return (command, rest[0], jobs) if len(rest) == 1 else None
+        return Request(command, rest[0], frame=int(frame))
+    return Request(command, rest[0])
 
 
 def main(argv: list[str] | None = None) -> int:
-    parsed = parse(sys.argv[1:] if argv is None else argv)
-    if parsed is None:
+    request = parse(sys.argv[1:] if argv is None else argv)
+    if request is None:
         print(USAGE, file=sys.stderr)
         return 2
-    command, name, jobs = parsed
     try:
-        if command == "clean":
-            clean(Path(), name, sys.stdout)
+        if request.command == "clean":
+            clean(Path(), request.name, sys.stdout)
+        elif request.command == "summary":
+            summary(Path(), request.name, os.environ, sys.stdout)
+        elif request.frame is not None:
+            render_one(Path(), request.name, os.environ, request.frame, sys.stdout)
         else:
-            render(Path(), name, os.environ, sys.stdout, jobs)
+            render(Path(), request.name, os.environ, sys.stdout, request.jobs)
     except Exception as error:
         message = " ".join(str(error).split()) or type(error).__name__
         print(f"gstudio: {message}", file=sys.stderr)

@@ -42,7 +42,7 @@ class RemovalTest(CleanCase):
         self.assertIn("build/frames/spin_f0003.pending.rib", names)
         self.assertIn("build/frames/spin_f0002.cmd", names)
         self.assertIn("renders/spin/.spin_v002.partial.mp4", names)
-        self.assertEqual(self.clean().stdout, "spin: removed 24 files\n")
+        self.assertEqual(self.clean().stdout, "spin: removed 31 files\n")
         self.assertEqual(
             self.files(),
             [
@@ -158,7 +158,7 @@ class MoviesTest(CleanCase):
         self.write_anim()
         self.render()
         self.render()
-        self.assertEqual(self.clean().stdout, "spin: removed 24 files\n")
+        self.assertEqual(self.clean().stdout, "spin: removed 32 files\n")
         self.assertEqual(
             self.files(),
             [
@@ -229,7 +229,7 @@ class NoAnimationTest(CleanCase):
         for path in (self.root / "anims" / "spin").iterdir():
             path.unlink()
         (self.root / "anims" / "spin").rmdir()
-        self.assertEqual(self.clean().stdout, "spin: removed 24 files\n")
+        self.assertEqual(self.clean().stdout, "spin: removed 32 files\n")
         self.assertEqual(self.files(), ["gstudio.json", "renders/spin/spin_v001.mp4"])
 
 
@@ -257,13 +257,13 @@ class NoProjectFileTest(CleanCase):
         self.write_anim()
         self.render()
         (self.root / "gstudio.json").unlink()
-        self.assertEqual(self.clean().stdout, "spin: removed 24 files\n")
+        self.assertEqual(self.clean().stdout, "spin: removed 32 files\n")
 
     def test_clean_ignores_an_invalid_gstudio_json(self):
         self.write_anim()
         self.render()
         self.write_config("{not json")
-        self.assertEqual(self.clean().stdout, "spin: removed 24 files\n")
+        self.assertEqual(self.clean().stdout, "spin: removed 32 files\n")
 
 
 if __name__ == "__main__":

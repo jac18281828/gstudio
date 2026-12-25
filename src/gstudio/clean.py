@@ -38,7 +38,10 @@ def clean(root: Path, name: str, out: TextIO) -> None:
     stem = re.escape(name)
     renders = Path("renders") / name
     targets = [
-        (Path("build") / "frames", re.compile(rf"{stem}_f[0-9]+(\.pending\.rib|\.rib|\.cmd)")),
+        (
+            Path("build") / "frames",
+            re.compile(rf"{stem}_f[0-9]+(\.pending\.rib|\.rib|\.cmd|\.time)"),
+        ),
         (renders / "frames", re.compile(rf"{stem}_f[0-9]+\.png")),
         (renders, re.compile(rf"\.{stem}_v[0-9]+\.partial\.mp4")),
     ]
