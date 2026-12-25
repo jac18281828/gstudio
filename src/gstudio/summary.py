@@ -1,10 +1,9 @@
-"""Summarize an animation: its length, what is left to render, and its time and size on disk.
+"""Summarize an animation: its length, what is left to render, and a guess at time and size.
 
 usage: summary(root, name, environ, out)
 """
 
 import math
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
@@ -48,17 +47,11 @@ def summary(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> N
     current = [frame for frame in frames if frame.is_current(root)]
     stale = len(frames) - len(current)
     times = [seconds for frame in current if (seconds := recorded_seconds(root, frame)) is not None]
-    pngs = [(root / frame.png).stat().st_size for frame in frames if (root / frame.png).is_file()]
-    movie = re.compile(rf"{re.escape(name)}_v[0-9]+\.mp4")
-    renders = root / shot.renders
-    movies = [
-        path.stat().st_size
-        for path in (renders.iterdir() if renders.is_dir() else ())
-        if movie.fullmatch(path.name) and path.is_file()
-    ]
-    disk = f"{len(pngs)} frames {size(sum(pngs))}"
-    if pngs and len(pngs) < len(frames):
-        disk += f", about {size(sum(pngs) / len(pngs) * len(frames))} for all {len(frames)}"
+    sizes = [(root / frame.png).stat().st_size for frame in current]
+    if sizes:
+        guess = f"about {size(sum(sizes) / len(sizes) * len(frames))} of frames"
+    else:
+        guess = "no frame to measure yet; render --frame 1 makes one"
 
     print(
         f"{name}: {len(frames)} frames, {animation.fps} fps, {animation.seconds} s",
@@ -66,4 +59,4 @@ def summary(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> N
     )
     print(f"render: {len(frames) - stale} up to date, {stale} to render", file=out)
     print(f"time: {estimate(times, stale, len(frames))}", file=out)
-    print(f"disk: {disk}; {len(movies)} movies {size(sum(movies))}", file=out)
+    print(f"size: {guess}", file=out)

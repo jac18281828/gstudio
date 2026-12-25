@@ -71,12 +71,12 @@ class SummaryTest(ProjectCase):
         self.assertEqual(lines[0], f"spin: {FRAMES} frames, 4 fps, 2 s")
         self.assertEqual(lines[1], f"render: 0 up to date, {FRAMES} to render")
         self.assertIn("no frame has been timed", lines[2])
-        self.assertEqual(lines[3], "disk: 0 frames 0 B; 0 movies 0 B")
+        self.assertEqual(lines[3], "size: no frame to measure yet; render --frame 1 makes one")
         self.assertEqual(self.calls(), [])
         self.assertFalse((self.root / "renders").exists())
         self.assertFalse((self.root / "build").exists())
 
-    def test_it_estimates_from_recorded_times_and_measures_the_disk(self):
+    def test_it_guesses_time_and_size_from_the_frames_rendered(self):
         self.write_anim()
         self.render()
         for frame in range(1, FRAMES + 1):
@@ -87,12 +87,7 @@ class SummaryTest(ProjectCase):
         lines = self.summary()
         self.assertEqual(lines[1], "render: 6 up to date, 2 to render")
         self.assertEqual(lines[2], "time: 10.0 s a frame, about 0:10 for the 2 left, 2 at once")
-        movie = (self.root / "renders/spin/spin_v001.mp4").stat().st_size
-        self.assertEqual(
-            lines[3],
-            f"disk: 6 frames {size(6 * png)}, about {size(8 * png)} for all 8; "
-            f"1 movies {size(movie)}",
-        )
+        self.assertEqual(lines[3], f"size: about {size(8 * png)} of frames")
 
     def time_every_frame(self, text):
         for frame in range(1, FRAMES + 1):

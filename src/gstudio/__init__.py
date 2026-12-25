@@ -65,10 +65,9 @@ render --frame N renders only frame N, to the PNG a full render would write, und
 rule, and makes no movie. It prints the PNG with its seconds or "up to date".
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
-the frames up to date and to render, the estimated time and the disk used by frames and movies. The
-estimate averages the seconds recorded for each up-to-date frame in build/frames/NAME_fNNNN.time,
-at two frames at once, so it needs one up-to-date frame. The disk figure counts the PNGs of frames
-1 to N; frames left past a shortened end are not counted.
+the frames up to date and to render, and a guess at the render time and the size of all the frames.
+Both guesses come from the up-to-date frames, so they need one: the time from the seconds recorded
+in build/frames/NAME_fNNNN.time, at two frames at once, the size from the PNGs.
 
 gstudio clean NAME removes what NAME's renders left per frame, so the next render renders every
 frame: build/frames/NAME_f<digits>.rib, .pending.rib, .cmd and .time, the frames

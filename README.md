@@ -39,7 +39,7 @@ conditional drops only what the template itself reads.
 gstudio render turntable
 RENDERER=gmanpathtracer gstudio render turntable   # f3 declares RENDERER, see below
 gstudio render turntable --frame 60                # one frame, no movie
-gstudio summary turntable                          # frames, time and disk use
+gstudio summary turntable                          # frames, and a guess at time and size
 gstudio clean turntable                            # remove its frames; the next render renders all
 ```
 
@@ -196,7 +196,7 @@ For animation `<name>`, frame k of N:
 | `build/frames/<name>_f<k>.pending.rib` | the frame file while its command runs: the rendered template and nothing else |
 | `build/frames/<name>_f<k>.rib` | the record: the frame file of a frame whose command succeeded |
 | `build/frames/<name>_f<k>.cmd` | the command record: that frame's expanded command line |
-| `build/frames/<name>_f<k>.time` | the seconds that frame took, for `summary` |
+| `build/frames/<name>_f<k>.time` | the seconds that frame took, for `summary`'s guess |
 | `renders/<name>/frames/<name>_f<k>.png` | the command's render |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
@@ -238,12 +238,11 @@ the same skip rule, and makes no movie. It prints `<png> (<seconds> s)` or `<png
 turntable: 120 frames, 24 fps, 5 s
 render: 6 up to date, 114 to render
 time: 1.6 s a frame, about 1:31 for the 114 left, 2 at once
-disk: 6 frames 12 MB, about 240 MB for all 120; 1 movies 3 MB
+size: about 240 MB of frames
 ```
 
-The estimate averages the seconds recorded for up-to-date frames, so it needs one. The disk figure
-counts the PNGs of the animation's current frames, 1 to N; frames left past a shortened end are not
-counted.
+Both guesses come from the up-to-date frames, so they need one: the time from their recorded
+seconds, the size from their PNGs.
 
 ## When a frame is skipped
 
