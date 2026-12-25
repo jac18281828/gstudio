@@ -241,7 +241,9 @@ time: 1.6 s a frame, about 1:31 for the 114 left, 2 at once
 disk: 6 frames 12 MB, about 240 MB for all 120; 1 movies 3 MB
 ```
 
-The estimate averages the seconds recorded for rendered frames, so it needs one.
+The estimate averages the seconds recorded for up-to-date frames, so it needs one. The disk figure
+counts the PNGs of the animation's current frames, 1 to N; frames left past a shortened end are not
+counted.
 
 ## When a frame is skipped
 
@@ -259,8 +261,8 @@ A change to a file the template reads, an asset or a light, is not detected. Run
 ## Clean
 
 `gstudio clean <name>` removes the files that `render` wrote per frame: the records, the command
-records, times and pending frame files in `build/frames/`, the PNGs in `renders/<name>/frames/` at any
-digit width and the partial movie an interrupted encode leaves. It removes
+records, times and pending frame files in `build/frames/`, the PNGs in `renders/<name>/frames/` at
+any digit width and the partial movie an interrupted encode leaves. It removes
 `renders/<name>/frames/` once that is empty. Movies stay, and so do the files of every other
 animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor
 `gstudio.json`, so it also cleans up after a deleted animation.

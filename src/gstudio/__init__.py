@@ -66,12 +66,13 @@ rule, and makes no movie. It prints the PNG with its seconds or "up to date".
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
 the frames up to date and to render, the estimated time and the disk used by frames and movies. The
-estimate averages the seconds recorded for each rendered frame in build/frames/NAME_fNNNN.time, at
-two frames at once, so it needs one rendered frame.
+estimate averages the seconds recorded for each up-to-date frame in build/frames/NAME_fNNNN.time,
+at two frames at once, so it needs one up-to-date frame. The disk figure counts the PNGs of frames
+1 to N; frames left past a shortened end are not counted.
 
 gstudio clean NAME removes what NAME's renders left per frame, so the next render renders every
-frame: build/frames/NAME_f<digits>.rib, .pending.rib, .cmd and .time, the
-frames renders/NAME/frames/NAME_f<digits>.png at any digit width and an interrupted encode's
+frame: build/frames/NAME_f<digits>.rib, .pending.rib, .cmd and .time, the frames
+renders/NAME/frames/NAME_f<digits>.png at any digit width and an interrupted encode's
 renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/ once empty and leaves
 every movie, build/frames/ and any other animation's files. It prints "NAME: removed N files" and
 needs neither anims/NAME/ nor gstudio.json.

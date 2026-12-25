@@ -2,8 +2,6 @@ import unittest
 
 from support import ANIM, ProjectCase
 
-from gstudio.cli import USAGE
-
 
 class CommandLineTest(ProjectCase):
     def test_usage_for_any_other_command_line(self):
@@ -33,7 +31,8 @@ class CommandLineTest(ProjectCase):
                 self.assertEqual(done.returncode, 2)
                 self.assertEqual(
                     done.stderr,
-                    USAGE + "\n",
+                    "usage: gstudio render [-j 1-4 | --frame N] NAME | "
+                    "gstudio summary|clean NAME\n",
                 )
                 self.assertEqual(done.stdout, "")
 

@@ -3,6 +3,7 @@
 usage: summary(root, name, environ, out)
 """
 
+import math
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -22,7 +23,13 @@ def size(count: float) -> str:
 
 def recorded_seconds(root: Path, frame: Frame) -> float | None:
     path = root / frame.time_record
-    return float(path.read_text()) if path.is_file() else None
+    if not path.is_file():
+        return None
+    try:
+        seconds = float(path.read_text())
+    except ValueError:
+        return None
+    return seconds if 0 <= seconds < math.inf else None
 
 
 def estimate(times: list[float], stale: int, frames: int) -> str:
@@ -38,8 +45,9 @@ def summary(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> N
     shot = load_shot(root, name, environ)
     animation = shot.animation
     frames = shot.plan_all()
-    stale = sum(not frame.is_current(root) for frame in frames)
-    times = [seconds for frame in frames if (seconds := recorded_seconds(root, frame)) is not None]
+    current = [frame for frame in frames if frame.is_current(root)]
+    stale = len(frames) - len(current)
+    times = [seconds for frame in current if (seconds := recorded_seconds(root, frame)) is not None]
     pngs = [(root / frame.png).stat().st_size for frame in frames if (root / frame.png).is_file()]
     movie = re.compile(rf"{re.escape(name)}_v[0-9]+\.mp4")
     renders = root / shot.renders

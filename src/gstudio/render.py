@@ -209,7 +209,6 @@ def render_frames(
 
 
 def render_one(root: Path, name: str, environ: Mapping[str, str], number: int, out: TextIO) -> Path:
-    """Render a single frame, unless it is up to date, and no movie."""
     shot = load_shot(root, name, environ)
     if not 1 <= number <= shot.animation.frames:
         raise GstudioError(f"{name} has frames 1 to {shot.animation.frames}, not {number}")
