@@ -203,8 +203,15 @@ zero-padded to four digits or to the width of N if wider. Each frame is composit
 black honouring straight alpha, and the frame size must be even. The movie takes the next free
 version, counting from 001 across every extension; a movie is never overwritten.
 
-Each rendered frame prints `<png> (<seconds> s)`. The run ends with
-`<name>: N frames, R rendered, S skipped` and the movie's path.
+The run starts with `<name>: N frames, R to render, C up to date`. Each rendered frame then prints a
+line when it finishes:
+
+```
+frame 374/480  2.7 s  elapsed 0:03  left 4:46  ETA Fri 14:32
+```
+
+`left` and `ETA` average the frames rendered in this run over the frames still to render. The run
+ends with `<name>: N frames, R rendered, S skipped`, `encoding N frames` and the movie's path.
 
 ## When a frame is skipped
 

@@ -243,15 +243,22 @@ class CommandTest(ProjectCase):
             self.render()
         self.assertEqual(self.calls(), [])
 
-    def test_the_output_names_each_frame_and_its_time_and_no_renderer(self):
+    def test_the_output_reports_the_plan_each_frame_and_the_movie(self):
         self.write_anim()
         _, output = self.render()
         lines = output.splitlines()
-        self.assertEqual(len(lines), FRAMES + 2)
-        for number, line in enumerate(lines[:FRAMES], start=1):
-            self.assertRegex(line, rf"^renders/spin/frames/spin_f{number:04d}\.png \(\d+\.\d s\)$")
-        self.assertEqual(lines[FRAMES], f"spin: {FRAMES} frames, {FRAMES} rendered, 0 skipped")
-        self.assertEqual(lines[FRAMES + 1], "renders/spin/spin_v001.mp4")
+        self.assertEqual(len(lines), FRAMES + 4)
+        self.assertEqual(lines[0], f"spin: {FRAMES} frames, {FRAMES} to render, 0 up to date")
+        for number, line in enumerate(lines[1 : FRAMES + 1], start=1):
+            self.assertRegex(
+                line,
+                rf"^frame {number}/{FRAMES}  \d+\.\d s  elapsed \d+:\d\d"
+                r"  left \d+:\d\d  ETA \w{3} \d\d:\d\d$",
+            )
+        self.assertIn("left 0:00", lines[FRAMES])
+        self.assertEqual(lines[FRAMES + 1], f"spin: {FRAMES} frames, {FRAMES} rendered, 0 skipped")
+        self.assertEqual(lines[FRAMES + 2], f"encoding {FRAMES} frames")
+        self.assertEqual(lines[FRAMES + 3], "renders/spin/spin_v001.mp4")
 
 
 class UpFrontErrorsTest(ProjectCase):

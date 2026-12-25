@@ -45,9 +45,9 @@ class CommandLineTest(ProjectCase):
         done = self.run_gstudio("render", "spin")
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
-        self.assertEqual(lines[0], "stub says 1")
-        self.assertRegex(lines[1], r"^renders/spin/frames/spin_f0001\.png \(")
-        self.assertEqual(lines[2], "stub says 2")
+        self.assertEqual(lines[1], "stub says 1")
+        self.assertRegex(lines[2], r"^frame 1/8  ")
+        self.assertEqual(lines[3], "stub says 2")
         self.assertEqual(done.stderr.splitlines(), [f"stub warns {n}" for n in range(1, 9)])
 
     def assert_one_line_error(self, done, pattern):
