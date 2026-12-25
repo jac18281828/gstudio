@@ -21,11 +21,15 @@ class SingleFrameTest(ProjectCase):
         self.assertEqual(self.frame_numbers(self.calls()), [3])
         self.assertEqual(list((self.root / "renders/spin").glob("*.mp4")), [])
 
-    def test_the_frame_is_skipped_once_rendered_here_or_by_a_full_render(self):
+    def test_the_frame_renders_again_when_up_to_date_and_a_full_render_skips_it(self):
         self.write_anim()
         self.run_gstudio("render", "spin", "--frame", "3")
+        record = self.root / "build/frames/spin_f0003.time"
+        record.unlink()
         again = self.run_gstudio("render", "spin", "--frame", "3")
-        self.assertIn("(up to date)", again.stdout)
+        self.assertEqual((again.returncode, again.stderr), (0, ""))
+        self.assertEqual(self.frame_numbers(self.calls()), [3, 3])
+        self.assertTrue(record.is_file())
         _, output = self.render()
         self.assertIn("7 to render, 1 up to date", output)
 
@@ -115,6 +119,7 @@ class SummaryTest(ProjectCase):
         self.time_every_frame("10.000")
         done = self.run_gstudio("summary", "spin", GSTUDIO_TEST_OPT="two")
         self.assertIn("no frame has been timed", done.stdout)
+        self.assertIn("no frame to measure yet", done.stdout)
         self.run_gstudio("render", "spin", "--frame", "1", GSTUDIO_TEST_OPT="two")
         (self.root / "build/frames/spin_f0001.time").write_text("60.000")
         done = self.run_gstudio("summary", "spin", GSTUDIO_TEST_OPT="two")

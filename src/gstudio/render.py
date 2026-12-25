@@ -213,16 +213,12 @@ def render_one(root: Path, name: str, environ: Mapping[str, str], number: int, o
     if not 1 <= number <= shot.animation.frames:
         raise GstudioError(f"{name} has frames 1 to {shot.animation.frames}, not {number}")
     [frame] = shot.plan([number])
-    if frame.is_current(root):
-        note = "up to date"
-    else:
-        make_directories(root, frame)
-        out.flush()
-        seconds = render_frame(root, frame)
-        record_frame(root, frame, seconds)
-        note = f"{seconds:.1f} s"
+    make_directories(root, frame)
+    out.flush()
+    seconds = render_frame(root, frame)
+    record_frame(root, frame, seconds)
     check_size(root / frame.png)
-    print(f"{frame.png} ({note})", file=out)
+    print(f"{frame.png} ({seconds:.1f} s)", file=out)
     return root / frame.png
 
 

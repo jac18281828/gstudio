@@ -227,8 +227,9 @@ already rendering finish and are kept.
 
 ## One frame
 
-`gstudio render <name> --frame N` renders only frame N, to the PNG a full render would write, under
-the same skip rule, and makes no movie. It prints `<png> (<seconds> s)` or `<png> (up to date)`.
+`gstudio render <name> --frame N` renders only frame N, to the PNG a full render would write, and
+makes no movie. It renders even an up-to-date frame, so a preview shows changed assets and lights,
+and prints `<png> (<seconds> s)`.
 
 ## Summary
 

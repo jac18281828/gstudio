@@ -61,8 +61,8 @@ yuv420p at the animation's frame rate, from exactly the N frames of the animatio
 never overwritten. Each frame is composited over opaque black honouring straight alpha, and the
 frame size must be even.
 
-render --frame N renders only frame N, to the PNG a full render would write, under the same skip
-rule, and makes no movie. It prints the PNG with its seconds or "up to date".
+render --frame N renders only frame N, to the PNG a full render would write, even if that frame is
+up to date, and makes no movie. It prints the PNG with its seconds.
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
 the frames up to date and to render, and a guess at the render time and the size of all the frames.
