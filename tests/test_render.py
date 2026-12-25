@@ -274,6 +274,12 @@ class CommandTest(ProjectCase):
         self.assertNotIn("  0.0 s", lines[1])
         self.assertIn("left 0:00", lines[3])
 
+    def test_the_job_count_reaches_the_estimate(self):
+        self.write_anim()
+        with mock.patch("gstudio.render.Progress") as progress:
+            self.render(jobs=3)
+        self.assertEqual(progress.call_args.args[2], 3)
+
 
 class UpFrontErrorsTest(ProjectCase):
     def assert_fails_before_render(self, pattern):

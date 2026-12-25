@@ -95,7 +95,6 @@ def plan_frames(
 
 
 def render_frame(root: Path, frame: Frame) -> float:
-    """Render one frame, record it and return the seconds it took."""
     started = time.monotonic()
     (root / frame.record).unlink(missing_ok=True)
     (root / frame.command_record).unlink(missing_ok=True)
@@ -104,15 +103,17 @@ def render_frame(root: Path, frame: Frame) -> float:
     run_command(root, frame.command, frame.number)
     if not (root / frame.png).exists():
         raise GstudioError(f"frame {frame.number}: the render command wrote no {frame.png}")
+    return time.monotonic() - started
+
+
+def record_frame(root: Path, frame: Frame) -> None:
     (root / frame.pending).replace(root / frame.record)
     (root / frame.command_record).write_bytes(frame.command.encode())
-    return time.monotonic() - started
 
 
 def render_in_parallel(
     root: Path, frames: list[Frame], jobs: int, finished: Callable[[Frame, float], None]
 ) -> None:
-    """Keep up to jobs frames rendering; after a failure start no more, then raise it."""
     queue = iter(frames)
     running = {}
     failure = None
@@ -136,11 +137,12 @@ def render_in_parallel(
 def render_frames(
     root: Path, frames: list[Frame], stale: list[Frame], jobs: int, progress: Progress
 ) -> None:
-    """Render the stale frames, frame 1 alone first since every other frame must match its size."""
     first = frames[0]
     rest = [frame for frame in stale if frame.number != first.number]
     if len(rest) < len(stale):
-        progress.report(first.number, render_frame(root, first))
+        seconds = render_frame(root, first)
+        record_frame(root, first)
+        progress.report(first.number, seconds)
     size = check_size(root / first.png)
 
     def check(frame: Frame) -> None:
@@ -148,6 +150,7 @@ def render_frames(
             raise GstudioError(f"{frame.png}: size differs from frame 1")
 
     def finished(frame: Frame, seconds: float) -> None:
+        record_frame(root, frame)
         progress.report(frame.number, seconds)
         check(frame)
 

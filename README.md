@@ -211,8 +211,8 @@ frame 374  374/480 done  2.7 s  elapsed 0:03  left 2:23  ETA Fri 14:32
 ```
 
 `left` and `ETA` average the frames rendered in this run over the frames still to render, shared
-among the frames rendering at once. The run
-ends with `<name>: N frames, R rendered, S skipped`, `encoding N frames` and the movie's path.
+among the frames rendering at once. The run ends with `<name>: N frames, R rendered, S skipped`,
+`encoding N frames` and the movie's path.
 
 ## Frames at once
 

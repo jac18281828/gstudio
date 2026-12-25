@@ -43,3 +43,8 @@ class ProgressTest(unittest.TestCase):
         progress = Progress(frames=10, stale=10, jobs=2, out=out)
         progress.report(1, 4.0)
         self.assertIn("left 0:18", out.getvalue())
+
+    def test_the_last_frame_is_not_shared_among_idle_jobs(self):
+        out = io.StringIO()
+        Progress(frames=3, stale=2, jobs=4, out=out).report(1, 8.0)
+        self.assertIn("left 0:08", out.getvalue())

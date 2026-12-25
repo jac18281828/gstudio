@@ -24,8 +24,8 @@ JSON object with these keys and no others:
   }
 
 That is one project's command, shown as an example. render is a template that runs through
-/bin/sh -c, from the project's root, once per frame, with gstudio's environment and its
-stdout and stderr passing through. These placeholders expand before it runs:
+/bin/sh -c, from the project's root, once per frame, with gstudio's environment and its stdout and
+stderr passing through. These placeholders expand before it runs:
 
   {input}     build/frames/NAME_fNNNN.pending.rib, the frame file
   {output}    renders/NAME/frames/NAME_fNNNN.png, where the command leaves the frame's PNG
