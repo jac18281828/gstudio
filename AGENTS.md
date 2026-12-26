@@ -18,6 +18,8 @@ never edits a project's masters: every file it writes goes under the project's `
 - **License:** BSD-3-Clause (`LICENSE`).
 - **CI:** `.github/workflows/ci.yml` runs the completion gates on Ubuntu on every push and pull
   request; `commit-lint.yml` checks every commit message against `commitlint.config.js`.
+  `release.yml` publishes a bare `X.Y.Z` tag on `main` to PyPI, then creates its GitHub release
+  from that version's `CHANGELOG.md` section.
 - **Machine:** the owner's workstation, where gman, ffmpeg and a CPU for path-traced renders live.
 - **gman:** `gman` on `PATH`, release 1.4.0 or later; `GMAN=<path>` overrides it.
 - **ffmpeg:** `ffmpeg` and `ffprobe` on `PATH`, with the `libx264` encoder.

@@ -28,6 +28,11 @@ jobs:
             echo "tag $TAG is not on main"
             exit 1
           fi
+          heading="$(head -n 1 CHANGELOG.md)"
+          if ! [[ "$heading" =~ ^"# $TAG ("[0-9]{4}-[0-9]{2}-[0-9]{2}\)$ ]]; then
+            echo "CHANGELOG.md starts with '$heading', not '# $TAG (YYYY-MM-DD)'"
+            exit 1
+          fi
       - name: Install ffmpeg
         run: |
           sudo apt-get update
@@ -40,6 +45,12 @@ jobs:
         run: uv sync --locked
       - name: Test
         run: uv run python -I -m unittest discover -s tests -v
+      - name: black
+        run: uv run black --check .
+      - name: isort
+        run: uv run isort --check-only .
+      - name: ruff
+        run: uv run ruff check .
       - name: Build
         run: uv build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -61,3 +72,34 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+  github-release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Write the notes
+        run: |
+          awk -v heading="# $TAG (" '
+            index($0, heading) == 1 { inside = 1; next }
+            inside && /^# / { exit }
+            inside { print }
+          ' CHANGELOG.md > notes.md
+          echo "Install: \`uv tool install gstudio==$TAG\`, from [PyPI](https://pypi.org/project/gstudio/$TAG/)." >> notes.md
+          cat notes.md
+      - name: Create the release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --title "gstudio $TAG" --notes-file notes.md --latest
+          else
+            gh release create "$TAG" --verify-tag --title "gstudio $TAG" --notes-file notes.md --latest
+          fi
+          gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber

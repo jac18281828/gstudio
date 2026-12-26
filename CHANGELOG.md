@@ -7,5 +7,5 @@ First release.
 * two frames render at once, or 1 to 4 with `-j`; each finished frame reports its time and an ETA
 * frames whose frame file and command are unchanged are skipped on the next run
 * `gstudio render --frame N NAME` renders one frame and makes no movie
-* `gstudio summary NAME` reports what is left to render and guesses its time and size
+* `gstudio summary NAME` reports what is left to render and guesses the time left and the size of all the frames
 * `gstudio clean NAME` removes an animation's frames and keeps its movies
