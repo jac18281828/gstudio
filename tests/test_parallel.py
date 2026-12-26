@@ -93,7 +93,8 @@ class ParallelTest(ProjectCase):
 
     def test_an_interrupted_frame_is_not_recorded_even_if_its_command_exits_0(self):
         ready = shlex.quote(str(self.tools / "ready"))
-        hang = f"trap 'exit 0' INT; touch {ready}{{frame}}; sleep 30"
+        nap = "n=0; while [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done"
+        hang = f"trap 'exit 0' INT; touch {ready}{{frame}}; {nap}"
         self.write_project(render=f"{self.command}; [ {{frame}} = 1 ] || {{{{ {hang}; }}}}")
         self.write_anim()
         process = subprocess.Popen(
