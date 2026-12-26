@@ -235,4 +235,7 @@ def drop_all(root: Path) -> None:
         home.unlink()
     elif home.is_dir():
         for entry in list(home.iterdir()):
-            shutil.rmtree(retire(entry), ignore_errors=True)
+            if entry.is_symlink() or not entry.is_dir():
+                entry.unlink()
+            else:
+                shutil.rmtree(retire(entry), ignore_errors=True)

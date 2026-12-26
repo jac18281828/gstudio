@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -25,6 +26,12 @@ from gstudio.render import load_shot, render_one
 from gstudio.summary import summary
 
 FRAMES = 24
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
 class WalkTest(StepCase):
@@ -350,7 +357,7 @@ class FailureTest(StepCase):
 
 
 class InterruptTest(StepCase):
-    def start(self, run, jobs):
+    def start(self, run, jobs, *options):
         self.step_project({"name": "pose", "run": run})
         self.write_anim(
             template='${frame} ReadArchive "../../${pose}"\n', anim={"fps": 4, "seconds": 2}
@@ -364,9 +371,11 @@ class InterruptTest(StepCase):
                 "render",
                 "-j",
                 jobs,
+                *options,
                 "spin",
             ],
             cwd=self.root,
+            env={**os.environ, "HOME": str(self.tools), "GSTUDIO_FARM_PORT": str(free_port())},
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
@@ -386,10 +395,18 @@ class InterruptTest(StepCase):
         return [path for path in self.outputs("spin") if not path.endswith(".partial")]
 
     def test_an_interrupted_step_publishes_nothing_even_if_it_exits_0(self):
+        self.interrupt_two_steps()
+
+    def test_an_interrupted_farm_render_publishes_nothing_either(self):
+        self.interrupt_two_steps("--farm")
+
+    def interrupt_two_steps(self, *options):
         ready = shlex.quote(str(self.tools / "ready"))
         nap = "n=0; while [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done"
         hang = f"trap 'sleep 0.3; exit 0' INT; touch {ready}{{frame}}; {nap}"
-        process = self.start(f"echo half > {{output}}; [ {{frame}} = 1 ] || {{{{ {hang}; }}}}", "2")
+        process = self.start(
+            f"echo half > {{output}}; [ {{frame}} = 1 ] || {{{{ {hang}; }}}}", "2", *options
+        )
         self.wait_for("ready2", "ready3")
         os.killpg(process.pid, signal.SIGINT)
         self.assertNotEqual(process.wait(timeout=20), 0)
@@ -545,11 +562,26 @@ class TornRemovalTest(StepCase):
     def test_a_clean_stopped_part_way_leaves_no_output_a_render_trusts(self):
         self.interrupted(lambda: clean(self.root, "walk", io.StringIO()))
         self.assert_the_next_render_is_whole()
+        self.assertEqual([path.name for path in (self.root / "build/steps").iterdir()], ["walk"])
 
     def test_a_pruning_stopped_part_way_leaves_no_output_a_render_trusts(self):
         self.write_walk(hold=True)
         self.interrupted(lambda: self.render("walk"))
         self.assert_the_next_render_is_whole()
+
+    def test_a_worker_drops_links_and_files_and_not_what_a_link_leads_to(self):
+        home, outside = self.root / "build/steps", self.tools / "outside"
+        outside.mkdir()
+        (outside / "kept").write_text("kept")
+        (home / "link").symlink_to(outside)
+        (home / "file").write_text("x")
+        steps.drop_all(self.root)
+        self.assertEqual(list(home.iterdir()), [])
+        home.rmdir()
+        home.symlink_to(outside)
+        steps.drop_all(self.root)
+        self.assertFalse(home.is_symlink())
+        self.assertEqual((outside / "kept").read_text(), "kept")
 
     def test_a_worker_that_cannot_delete_an_output_does_not_trust_it(self):
         output = self.root / self.outputs()[0]

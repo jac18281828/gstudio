@@ -112,10 +112,13 @@ class WorkerStepsTest(FarmStepsCase):
         (self.root / "build/steps/other/pose").mkdir(parents=True)
         (self.root / "build/steps/other/pose/local").write_text("here")
         stale = self.cache_copy() / "build/steps/spin/pose/stale"
-        stale.parent.mkdir(parents=True)
-        stale.write_text("old")
+        (stale / "locked").mkdir(parents=True)
+        (stale / "locked/file").write_text("old")
+        (stale / "locked").chmod(0o500)
         self.render_and_work()
         self.assertFalse(stale.exists())
+        for left in (self.cache_copy() / "build/steps").glob("*.partial/pose/stale/locked"):
+            left.chmod(0o700)
         self.assertFalse((self.cache_copy() / "build/steps/other").exists())
         self.assertNotIn("build/steps/other/pose/local", manifest(self.root))
 

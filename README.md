@@ -285,10 +285,10 @@ line.
 }
 ```
 
-`description` and `channels` are optional, since a template may compute every value from `time`;
-any other key, at either level, is an error. A channel is `{"from", "to"}` or `{"keys"}`. `fps` is
-a positive integer and `seconds` a positive finite number; `fps × seconds` must be a whole number N, the frame count, computed exactly from
-the JSON decimal, so 30 × 0.1 is 3.
+`description` and `channels` are optional, since a template may compute every value from `time`; any
+other key, at either level, is an error. A channel is `{"from", "to"}` or `{"keys"}`. `fps` is a
+positive integer and `seconds` a positive finite number; `fps × seconds` must be a whole number N,
+the frame count, computed exactly from the JSON decimal, so 30 × 0.1 is 3.
 
 Frame k, for k from 1 to N, takes a channel's `from + (to − from) · (k − 1) / N`: frame 1 is
 `from` and the last frame stops one step short of `to`, so a turn from 0 to 360 loops without
@@ -335,11 +335,12 @@ For animation `<name>`, frame k of N:
 | `renders/<name>/frames/<name>_f<k>.png` | the command's render |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
-gstudio adds no `Display` line and no header of any kind to the frame file: the template writes
-one with `${output}`, or the project's command adds what its renderer needs. It keeps its `.rib`
-suffix whatever the renderer. Frames number from 1, zero-padded to four digits or to the width of N if wider. Each frame is composited over opaque
-black honouring straight alpha, and the frame size must be even. The movie takes the next free
-version, counting from 001 across every extension; a movie is never overwritten.
+gstudio adds no `Display` line and no header of any kind to the frame file: the template writes one
+with `${output}`, or the project's command adds what its renderer needs. It keeps its `.rib` suffix
+whatever the renderer. Frames number from 1, zero-padded to four digits or to the width of N if
+wider. Each frame is composited over opaque black honouring straight alpha, and the frame size must
+be even. The movie takes the next free version, counting from 001 across every extension; a movie is
+never overwritten.
 
 The run starts with `<name>: N frames, R to render, C up to date`. Each rendered frame then prints a
 line when it finishes:
@@ -389,8 +390,8 @@ gstudio render -j 1 --farm turntable    # here
   whatever a link in the cache points to. `gstudio farm clean`, run in the project on the machine
   that renders, has the workers waiting for it remove their copies of that project. It listens for
   10 seconds, prints each worker that answers and cannot run during a farm render. An older
-  worker is only named: clean it there. Both name each copy that stays and then exit 1. A host really named
-  `clean` is `clean.local`.
+  worker is only named: clean it there. Both name each copy that stays and then exit 1. A host
+  really named `clean` is `clean.local`.
 - **Project name.** The project directory's name holds only `a-z`, `A-Z`, `0-9`, `_`, `-` and `.`,
   and does not start with `.`.
 - **Steps.** A worker runs the steps of the frames it renders, once per output across its slots,
@@ -428,12 +429,13 @@ seconds, the size from their PNGs.
 
 A full render skips a frame when its PNG exists, its record is byte for byte the frame file just
 generated, its command record equals the expanded command line and, in a project with `reads`, its
-record of the files read matches them. The records exist only for a frame whose command exited 0
-and left its PNG: rendering a frame removes its records and PNG first, so a frame whose render
-failed or was interrupted renders again on the next run. Changing the template, a channel, the frame count, the command or a parameter
-re-renders every frame whose frame file or expanded command it changes. A record left by an older
-gstudio has no command record, so its frame renders once more. A step's output path is in every
-frame file or command line that reads it, so a new output renders its frames again.
+record of the files read matches them. The records exist only for a frame whose command exited 0 and
+left its PNG: rendering a frame removes its records and PNG first, so a frame whose render failed or
+was interrupted renders again on the next run. Changing the template, a channel, the frame count,
+the command or a parameter re-renders every frame whose frame file or expanded command it changes. A
+record left by an older gstudio has no command record, so its frame renders once more. A step's
+output path is in every frame file or command line that reads it, so a new output renders its frames
+again.
 
 A change to a file the template or the render command reads, an asset or a light, renders every
 frame again once the file is declared in `reads`. A step detects a change to the files in its own
