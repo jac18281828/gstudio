@@ -59,6 +59,52 @@ class ChannelTest(unittest.TestCase):
         for result in self.open(roles=(WORKER, WORKER)):
             self.assertIsInstance(result, WrongKey)
 
+    def test_a_worker_reflected_at_itself_is_refused(self):
+        near, far = self.sockets()
+
+        def echo():
+            while data := far.recv(65536):
+                far.sendall(data)
+
+        threading.Thread(target=echo, daemon=True).start()
+        with self.assertRaises(WrongKey):
+            open_channel(near, KEY, WORKER, {"end": 0})
+
+    def record(self, role):
+        ends = [self.sockets(), self.sockets()]
+        taped = bytearray()
+
+        def carry(source, target, tape):
+            while data := source.recv(65536):
+                if tape is not None:
+                    tape += data
+                target.sendall(data)
+
+        other = WORKER if role == RENDER else RENDER
+        for source, target, tape in (
+            (ends[0][1], ends[1][1], taped),
+            (ends[1][1], ends[0][1], None),
+        ):
+            threading.Thread(target=carry, args=(source, target, tape), daemon=True).start()
+        opener = threading.Thread(target=open_channel, args=(ends[1][0], KEY, other, {}))
+        opener.start()
+        open_channel(ends[0][0], KEY, role, {})
+        opener.join(10)
+        return bytes(taped)
+
+    def test_one_sessions_messages_are_refused_in_the_next(self):
+        for role, victim in ((RENDER, WORKER), (WORKER, RENDER)):
+            with self.subTest(replayed=role):
+                near, far = self.sockets()
+                far.sendall(self.record(role))
+                with self.assertRaises(WrongKey):
+                    open_channel(near, KEY, victim, {})
+
+    def test_the_wrong_key_is_always_what_both_ends_hear(self):
+        for _ in range(300):
+            for result in self.open(keys=(KEY, b"f" * 24)):
+                self.assertIsInstance(result, WrongKey)
+
     def tampered(self, change):
         render, worker = self.open()
         near, far = self.sockets()

@@ -47,9 +47,14 @@ class FarmCase(ProjectCase):
         (path / ".config/gstudio/farm.key").write_text(key + "\n")
         return path
 
-    def start(self, home, *args, typed=None):
+    def start(self, home, *args, typed=None, ignore=None, first=""):
+        def prepare():
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            if ignore:
+                signal.signal(ignore, signal.SIG_IGN)
+
         process = subprocess.Popen(
-            [sys.executable, "-I", "-c", MAIN, *args],
+            [sys.executable, "-I", "-c", first + MAIN, *args],
             cwd=self.root,
             env={**os.environ, "HOME": str(home), "GSTUDIO_FARM_PORT": str(self.port)},
             stdin=subprocess.PIPE,
@@ -57,7 +62,7 @@ class FarmCase(ProjectCase):
             stderr=subprocess.STDOUT,
             text=True,
             start_new_session=True,
-            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+            preexec_fn=prepare,
         )
         process.stdin.write(typed or "")
         process.stdin.close()
@@ -161,9 +166,19 @@ class FarmFailureTest(FarmCase):
         hold = self.HOLD.format(log=self.log)
         self.project(there=there, here=f"[ {{frame}} = 1 ] || {{{{ {hold}; }}}}")
 
-    def test_a_worker_frozen_half_way_through_a_png_gives_its_frame_back(self):
-        taken = threading.Event()
-        mark = shlex.quote(str(self.tools / "taken"))
+    def dial(self):
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                connection = socket.create_connection(("127.0.0.1", self.port))
+                self.addCleanup(connection.close)
+                return connection
+            except OSError:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+
+    def render_with(self, act, sync=False):
+        mark = shlex.quote(str(self.tools / "acted"))
         self.write_project(
             render=f"n=0; until [ {{frame}} = 1 ] || [ -e {mark} ]"
             f" || [ $n = 200 ]; do sleep 0.05; n=$((n+1)); done; {self.command}"
@@ -172,51 +187,117 @@ class FarmFailureTest(FarmCase):
         environ = {"HOME": str(self.here), "GSTUDIO_FARM_PORT": str(self.port)}
         out = io.StringIO()
 
-        def freeze():
-            while True:
-                try:
-                    connection = socket.create_connection(("127.0.0.1", self.port))
-                    break
-                except OSError:
-                    time.sleep(0.02)
-            self.addCleanup(connection.close)
-            channel = open_channel(connection, KEY.encode(), WORKER, {"host": "frozen"})
-            channel.send({"ready": True})
-            while "frame" not in channel.receive():
-                pass
-            channel.send({"seconds": 1.0})
-            size = (1000).to_bytes(8)
-            channel.write(size + channel.tag(channel.sending, channel.sent, b"size", size) + b"x")
-            (self.tools / "taken").touch()
-            taken.set()
+        def pretend():
+            try:
+                hello = {"host": "pretender", "sync": sync}
+                act(open_channel(self.dial(), KEY.encode(), WORKER, hello))
+            finally:
+                (self.tools / "acted").touch()
 
         with mock.patch.object(wire, "SILENCE", 1.0):
-            thread = threading.Thread(target=freeze, daemon=True)
+            thread = threading.Thread(target=pretend, daemon=True)
             thread.start()
             with Farm(environ, out) as farm:
                 movie = render(self.root, "spin", environ, out, 1, farm)
             thread.join(10)
-        self.assertTrue(taken.is_set())
         self.assertTrue(movie.is_file())
-        self.assertIn("frozen left: silent", out.getvalue())
         self.assertEqual(sorted(self.frame_numbers(self.calls())), list(range(1, FRAMES + 1)))
+        return out.getvalue()
+
+    def take_a_frame(self, channel):
+        channel.send({"ready": True})
+        while "frame" not in channel.receive():
+            pass
+
+    def test_a_worker_frozen_half_way_through_a_png_gives_its_frame_back(self):
+        def freeze(channel):
+            self.take_a_frame(channel)
+            channel.send({"seconds": 1.0})
+            size = (1000).to_bytes(8)
+            channel.write(size + channel.tag(channel.sending, channel.sent, b"size", size) + b"x")
+
+        self.assertIn("pretender left: silent", self.render_with(freeze))
+
+    def test_a_time_that_is_no_time_gives_the_frame_back(self):
+        for seconds in ("-1", "1e999", '"2"'):
+            with self.subTest(seconds=seconds):
+
+                def lie(channel, seconds=seconds):
+                    self.take_a_frame(channel)
+                    channel.send_bytes(f'{{"seconds": {seconds}}}'.encode())
+                    channel.send_bytes(b"png")
+
+                self.assertIn("pretender left: sent no time", self.render_with(lie))
+                self.run_gstudio("clean", "spin")
+                (self.tools / "calls.log").unlink()
+                (self.tools / "acted").unlink()
+
+    def test_a_worker_hears_that_a_listed_file_is_gone(self):
+        (self.root / "asset.rib").write_text("x")
+        answers = []
+
+        def ask(channel):
+            files = channel.receive()["files"]
+            (self.root / "asset.rib").unlink()
+            channel.send({"get": "asset.rib"})
+            answers.append(("asset.rib" in files, channel.receive()))
+
+        self.render_with(ask, sync=True)
+        self.assertEqual(answers, [(True, {"gone": True})])
+
+    def test_an_unreadable_project_file_stops_the_worker_and_not_the_render(self):
+        self.project(there="true", here="sleep 0.4")
+        secret = self.root / "secret.rib"
+        secret.write_text("x")
+        secret.chmod(0)
+        worker = self.start(self.there, "worker", "-j", "1", "localhost")
+        code, output = self.finish(self.start(self.here, "render", "-j", "1", "--farm", "spin"))
+        self.assertEqual(code, 0, output)
+        code, output = self.finish(worker)
+        self.assertEqual(code, 1)
+        self.assertRegex(output, "cannot read .*secret.rib: Permission denied")
+
+    def test_a_worker_that_cannot_write_its_cache_says_so_and_stops(self):
+        self.project(there="true", here="sleep 0.4")
+        (self.there / "Library").write_text("in the way")
+        (self.there / ".cache").write_text("in the way")
+        worker = self.start(self.there, "worker", "-j", "1", "localhost")
+        code, output = self.finish(self.start(self.here, "render", "-j", "1", "--farm", "spin"))
+        self.assertEqual(code, 0, output)
+        code, output = self.finish(worker)
+        self.assertEqual(code, 1)
+        self.assertRegex(output, "gstudio: .*(Not a directory|File exists)")
+
+    def test_a_worker_told_to_ignore_a_hangup_keeps_waiting(self):
+        worker = self.start(self.there, "worker", "localhost", ignore=signal.SIGHUP)
+        self.assertIn("waiting for a render", worker.stdout.readline())
+        worker.send_signal(signal.SIGHUP)
+        time.sleep(0.5)
+        self.assertIsNone(worker.poll())
+        worker.send_signal(signal.SIGTERM)
+        self.assertEqual(self.finish(worker)[0], 0)
+
+    def test_a_flood_of_silent_clients_ends_no_render(self):
+        self.project(here="true")
+        limit = "import resource; resource.setrlimit(resource.RLIMIT_NOFILE, (80, 80)); "
+        hold = f"[ {{frame}} = 1 ] && until [ -e {shlex.quote(str(self.tools / 'flooded'))} ]"
+        self.write_project(render=f"{hold}; do sleep 0.05; done; {self.command}")
+        process = self.start(self.here, "render", "-j", "1", "--farm", "spin", first=limit)
+        clients = [self.dial() for _ in range(120)]
+        (self.tools / "flooded").touch()
+        code, output = self.finish(process)
+        self.assertEqual((code, len(clients)), (0, 120), output)
 
     def test_a_client_that_says_nothing_keeps_no_worker_out(self):
         self.held(there="true")
         process = self.start(self.here, "render", "-j", "1", "--farm", "spin")
-        deadline = time.monotonic() + 20
-        while True:
-            try:
-                silent = socket.create_connection(("127.0.0.1", self.port))
-                break
-            except OSError:
-                self.assertLess(time.monotonic(), deadline)
-                time.sleep(0.02)
-        self.addCleanup(silent.close)
+        self.dial()
+        started = time.monotonic()
         self.start(self.there, "worker", "-j", "1", "localhost")
         code, output = self.finish(process)
         self.assertEqual(code, 0, output)
         self.assertIn("there", [place for place, _ in self.where()])
+        self.assertLess(time.monotonic() - started, wire.SILENCE - 5)
 
     def test_stopping_a_worker_stops_its_command(self):
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):

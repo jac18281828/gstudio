@@ -136,9 +136,7 @@ class Channel:
     def send_bytes(self, data: bytes) -> None:
         size = len(data).to_bytes(8)
         head = size + self.tag(self.sending, self.sent, b"size", size)
-        self.write(head)
-        self.write(data)
-        self.write(self.tag(self.sending, self.sent, b"data", data))
+        self.write(head + data + self.tag(self.sending, self.sent, b"data", data))
         self.sent += 1
 
     def verify(self, part: bytes, data: bytes, tag: bytes) -> None:

@@ -76,11 +76,13 @@ def stop_command(process: subprocess.Popen) -> None:
     try:
         os.killpg(process.pid, signal.SIGTERM)
         process.wait(5)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
     except ProcessLookupError:
         process.wait()
+    except BaseException as error:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        if not isinstance(error, subprocess.TimeoutExpired):
+            raise
 
 
 class Worker:
@@ -133,7 +135,7 @@ class Worker:
 
     def session(self) -> None:
         with self.dial(sync=True) as channel:
-            welcome = channel.receive(PATIENCE)
+            welcome = self.answer(channel, PATIENCE)
             name = f"{welcome['name']}-{welcome['id']}"
             if not CACHE_NAME.fullmatch(name):
                 raise GstudioError(f'"{name}" is not a project name')
@@ -142,10 +144,16 @@ class Worker:
                 self.sync(channel, root, welcome)
                 self.serve_all(channel, root)
 
+    def answer(self, channel: Channel, patience: float | None = None) -> dict:
+        message = channel.receive(patience)
+        if "refused" in message:
+            raise GstudioError(f"{self.host} {message['refused']}")
+        return message
+
     def sync(self, channel: Channel, root: Path, welcome: dict) -> None:
         def fetch(path: str) -> bytes | None:
             channel.send({"get": path})
-            return None if channel.receive().get("gone") else channel.receive_bytes()
+            return None if self.answer(channel).get("gone") else channel.receive_bytes()
 
         count, size = update(root, welcome["files"], fetch)
         channel.send({"get": None})

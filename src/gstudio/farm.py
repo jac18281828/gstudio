@@ -15,7 +15,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from queue import SimpleQueue
-from typing import TextIO
+from typing import NoReturn, TextIO
 
 from gstudio.bundle import manifest
 from gstudio.errors import GstudioError
@@ -35,6 +35,8 @@ from gstudio.wire import (
     read_key,
     save_key,
 )
+
+STRANGERS = 32
 
 
 class Work:
@@ -97,6 +99,7 @@ class Farm:
         self.root = Path()
         self.key = b""
         self.port = 0
+        self.strangers = threading.BoundedSemaphore(STRANGERS)
         self.listener: socket.socket | None = None
 
     def __enter__(self) -> "Farm":
@@ -141,14 +144,20 @@ class Farm:
             except OSError:
                 time.sleep(0.1)
                 continue
-            threading.Thread(target=self.serve, args=(connection,), daemon=True).start()
+            if self.strangers.acquire(blocking=False):
+                threading.Thread(target=self.serve, args=(connection,), daemon=True).start()
+            else:
+                connection.close()
 
     def serve(self, connection: socket.socket) -> None:
         host = "a worker"
         with connection:
             try:
-                hello = {"host": host_name()}
-                channel = open_channel(connection, self.key, RENDER, hello)
+                try:
+                    hello = {"host": host_name()}
+                    channel = open_channel(connection, self.key, RENDER, hello)
+                finally:
+                    self.strangers.release()
                 host = str(channel.peer.get("host"))
                 if channel.peer.get("sync"):
                     self.welcome(channel)
@@ -171,7 +180,10 @@ class Farm:
 
     def welcome(self, channel: Channel) -> None:
         place = f"{socket.gethostname()}:{self.root}"
-        files = manifest(self.root)
+        try:
+            files = manifest(self.root)
+        except OSError as error:
+            self.refuse(channel, error)
         channel.send(
             {
                 "name": self.root.name,
@@ -186,10 +198,17 @@ class Farm:
                 data = (self.root / name).read_bytes()
             except FileNotFoundError:
                 channel.send({"gone": True})
+            except OSError as error:
+                self.refuse(channel, error)
             else:
                 channel.send({"gone": False})
                 channel.send_bytes(data)
         channel.send({"synced": True})
+
+    def refuse(self, channel: Channel, error: OSError) -> NoReturn:
+        why = f"cannot read {error.filename}: {error.strerror}"
+        channel.send({"refused": why})
+        raise Lost(why) from error
 
     def feed(self, channel: Channel, host: str) -> None:
         while not self.work.over():
