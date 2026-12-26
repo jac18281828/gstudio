@@ -93,13 +93,15 @@ jobs:
             inside && /^# / { exit }
             inside { print }
           ' CHANGELOG.md > notes.md
+          echo >> notes.md
           echo "Install: \`uv tool install gstudio==$TAG\`, from [PyPI](https://pypi.org/project/gstudio/$TAG/)." >> notes.md
           cat notes.md
       - name: Create the release
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --title "gstudio $TAG" --notes-file notes.md --latest
+            gh release edit "$TAG" --title "gstudio $TAG" --notes-file notes.md
+            gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber
           else
-            gh release create "$TAG" --verify-tag --title "gstudio $TAG" --notes-file notes.md --latest
+            gh release create "$TAG" dist/*.whl dist/*.tar.gz --verify-tag \
+              --title "gstudio $TAG" --notes-file notes.md --latest
           fi
-          gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber
