@@ -17,7 +17,7 @@ from pathlib import Path
 from queue import SimpleQueue
 from typing import NoReturn, TextIO
 
-from gstudio.bundle import manifest
+from gstudio.bundle import CACHE_NAME, manifest
 from gstudio.errors import GstudioError
 from gstudio.render import Frame, prepare_frame, render_frame
 from gstudio.wire import (
@@ -122,6 +122,11 @@ class Farm:
 
     def open(self, root: Path) -> None:
         self.root = root.resolve()
+        if not CACHE_NAME.fullmatch("{name}-{id}".format(**self.identity())):
+            raise GstudioError(
+                f'the farm needs a project directory named with letters, digits, "_", "-" and ".", '
+                f'not "{self.root.name}"'
+            )
         self.port = farm_port(self.environ)
         self.key = self.find_key()
         try:

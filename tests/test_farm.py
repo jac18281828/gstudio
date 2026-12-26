@@ -441,11 +441,41 @@ class FarmCleanTest(FarmCase):
                 error = str(failure)
         return error, out.getvalue()
 
+    def pretend(self, act, host="pretender", cleans=True):
+        def run():
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    connection = socket.create_connection(("127.0.0.1", self.port))
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            hello = {"host": host, "sync": True, **({"cleans": True} if cleans else {})}
+            with open_channel(connection, KEY.encode(), WORKER, hello) as channel:
+                act(channel)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        return thread
+
+    def answering(self, answer, delay=0.0, heard=None):
+        def act(channel):
+            self.assertIn("clean", channel.receive())
+            time.sleep(delay)
+            channel.send(answer)
+            while "over" not in (message := channel.receive()):
+                if heard is not None:
+                    heard.append(message)
+
+        return act
+
     def test_a_waiting_worker_removes_this_project_once_and_waits_on(self):
         worker = self.start(self.there, "worker", "localhost")
         error, output = self.clean()
         self.assertIsNone(error)
         self.assertEqual(output.count(f"removed {self.root.name} (2 MB)"), 1, output)
+        self.assertNotIn("had no copy", output)
         self.assertEqual((self.mine.exists(), self.other.exists()), (False, True))
         error, output = self.clean()
         self.assertIsNone(error)
@@ -456,13 +486,90 @@ class FarmCleanTest(FarmCase):
         self.assertEqual(code, 0, output)
         self.assertNotIn("lost", output)
 
-    def test_a_copy_in_use_is_reported(self):
-        self.start(self.there, "worker", "localhost")
+    def test_a_copy_that_stays_is_reported_and_the_worker_waits_on(self):
+        self.mine.chmod(0o500)
+        self.addCleanup(self.mine.chmod, 0o700)
+        worker = self.start(self.there, "worker", "localhost")
+        error, output = self.clean(3.0)
+        self.assertRegex(error, "^not cleaned: ")
+        self.assertIn("Permission denied", output)
         with alone(self.cache, self.mine.name):
-            error, output = self.clean()
+            error, output = self.clean(3.0)
         self.assertRegex(error, "^not cleaned: ")
         self.assertIn("is in use by another gstudio here", output)
         self.assertTrue(self.mine.exists())
+        self.assertIsNone(worker.poll())
+
+    def test_a_copy_that_is_a_link_goes_and_its_target_stays(self):
+        self.mine.rename(self.there / "target")
+        self.mine.symlink_to(self.there / "target")
+        self.start(self.there, "worker", "localhost")
+        self.assertIsNone(self.clean(3.0)[0])
+        self.assertFalse(self.mine.is_symlink())
+        self.assertTrue((self.there / "target/a.tex").is_file())
+
+    def test_a_slow_removal_outlasts_the_window(self):
+        self.pretend(self.answering({"removed": 5_000_000}, delay=1.5))
+        with mock.patch.object(farm_clean, "GRACE", 0.1):
+            error, output = self.clean(0.5)
+        self.assertIsNone(error)
+        self.assertIn("pretender removed project (5 MB)", output)
+
+    def test_one_kept_copy_counts_whatever_else_its_host_says(self):
+        first = self.pretend(self.answering({"failed": "in use"}), "twin")
+        second = self.pretend(self.answering({"removed": 1_000_000}, delay=0.3), "twin")
+        error, output = self.clean(1.0)
+        self.assertEqual(error, "not cleaned: twin")
+        self.assertIn("twin kept project: in use", output)
+        self.assertIn("twin removed project (1 MB)", output)
+        for thread in (first, second):
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+
+    def test_a_worker_lost_before_it_answers_counts_until_it_comes_back(self):
+        self.pretend(lambda channel: channel.receive())
+        error, output = self.clean(1.0)
+        self.assertEqual(error, "not cleaned: pretender")
+        self.assertIn("pretender left: connection closed", output)
+
+        def leave_and_return(channel):
+            channel.receive()
+            channel.close()
+            self.pretend(self.answering({"removed": None}))
+
+        self.pretend(leave_and_return)
+        error, output = self.clean(1.5)
+        self.assertIsNone(error)
+        self.assertIn("pretender left: connection closed", output)
+
+    def test_a_waiting_worker_hears_a_beat_and_then_the_end(self):
+        heard = []
+        thread = self.pretend(self.answering({"removed": None}, heard=heard))
+        with mock.patch.object(farm_clean, "BEAT", 0.1):
+            self.assertIsNone(self.clean(1.0)[0])
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertGreater(len(heard), 2)
+
+    def test_it_ends_once_every_worker_has_heard(self):
+        farm = farm_clean.FarmClean(self.environ, io.StringIO())
+        channel = mock.Mock(peer={"sync": True, "cleans": True})
+        channel.receive.return_value = {"removed": None}
+        channel.send.side_effect = lambda message: time.sleep(0.5 if "over" in message else 0)
+        farm.root = self.root
+        thread = threading.Thread(target=farm.attend, args=(channel, "slow"), daemon=True)
+        thread.start()
+        with mock.patch.object(farm_clean, "WINDOW", 0.2):
+            farm.run()
+        self.assertEqual(farm.attached, set())
+        thread.join(10)
+
+    def test_a_worker_that_joins_as_it_ends_gets_no_order(self):
+        farm = farm_clean.FarmClean(self.environ, io.StringIO())
+        farm.closing.set()
+        channel = mock.Mock(peer={"sync": True, "cleans": True})
+        farm.attend(channel, "late")
+        channel.send.assert_not_called()
 
     def test_no_worker_is_an_error(self):
         self.assertRegex(self.clean(0.1)[0], "^no worker answered")
@@ -475,33 +582,36 @@ class FarmCleanTest(FarmCase):
 
     def test_outside_a_project_it_asks_nobody(self):
         (self.root / "gstudio.json").unlink()
-        self.assertEqual(self.clean(0.1), (mock.ANY, ""))
+        code, output = self.finish(self.start(self.here, "farm", "clean"))
+        self.assertEqual(code, 1)
+        self.assertRegex(output, r"^gstudio: gstudio\.json: no such file")
 
-    def test_an_older_worker_is_named_and_gets_no_order(self):
+    def test_a_project_name_no_worker_takes_stops_here(self):
+        self.root = self.root.rename(self.root.with_name("my project"))
+        error, output = self.clean(0.1)
+        self.assertIn('not "my project"', error)
+        self.assertEqual(output, "")
+        self.write_anim()
+        code, output = self.finish(self.start(self.here, "render", "--farm", "spin"))
+        self.assertEqual(code, 1)
+        self.assertIn('not "my project"', output)
+
+    def test_an_older_worker_is_named_once_and_gets_no_order(self):
         seen = []
 
-        def old():
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                try:
-                    connection = socket.create_connection(("127.0.0.1", self.port))
-                    break
-                except OSError:
-                    time.sleep(0.02)
-            hello = {"host": "old", "sync": True}
-            with open_channel(connection, KEY.encode(), WORKER, hello) as channel:
-                try:
-                    seen.append(channel.receive())
-                except wire.Lost as error:
-                    seen.append(str(error))
+        def act(channel):
+            try:
+                seen.append(channel.receive())
+            except wire.Lost as error:
+                seen.append(str(error))
 
-        thread = threading.Thread(target=old, daemon=True)
-        thread.start()
-        error, output = self.clean(2.0)
-        thread.join(10)
+        threads = [self.pretend(act, "old", cleans=False) for _ in range(2)]
+        error, output = self.clean(1.0)
+        for thread in threads:
+            thread.join(10)
         self.assertEqual(error, "not cleaned: old")
-        self.assertIn("old runs an older gstudio", output)
-        self.assertEqual(seen, ["connection closed"])
+        self.assertEqual(output.count("old runs an older gstudio"), 1)
+        self.assertEqual(seen, ["connection closed"] * 2)
 
 
 class BundleTest(unittest.TestCase):

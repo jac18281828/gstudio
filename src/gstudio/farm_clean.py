@@ -25,10 +25,11 @@ class FarmClean(Farm):
     def __init__(self, environ: Mapping[str, str], out: TextIO):
         super().__init__(environ, out)
         self.changed = threading.Condition()
-        self.busy = 0
-        self.attached = 0
+        self.cleaning: set[Channel] = set()
+        self.attached: set[Channel] = set()
         self.closing = threading.Event()
-        self.answers: dict[str, bool] = {}
+        self.answers: dict[tuple[str, str], bool] = {}
+        self.lost: set[str] = set()
 
     def find_key(self) -> bytes:
         key = read_key(self.environ)
@@ -46,31 +47,34 @@ class FarmClean(Farm):
             self.record(host, False, "runs an older gstudio: run gstudio worker clean there")
             return
         with self.changed:
-            self.busy += 1
-            self.attached += 1
-        try:
-            try:
-                self.clean(channel, host)
-            except Lost as error:
-                self.record(host, False, f"left: {error}")
+            if self.closing.is_set():
                 return
-            finally:
-                self.settle("busy")
+            self.attached.add(channel)
+            self.cleaning.add(channel)
+        try:
+            self.clean(channel, host)
+            self.leave(self.cleaning, channel)
             while not self.closing.wait(BEAT):
                 channel.send({"wait": True})
             channel.send({"over": True})
         finally:
-            self.settle("attached")
+            self.leave(self.cleaning, channel)
+            self.leave(self.attached, channel)
 
-    def settle(self, name: str) -> None:
+    def leave(self, group: set[Channel], channel: Channel) -> None:
         with self.changed:
-            setattr(self, name, getattr(self, name) - 1)
+            group.discard(channel)
             self.changed.notify_all()
 
     def clean(self, channel: Channel, host: str) -> None:
-        channel.send({"clean": True, **self.identity()})
-        answer = channel.receive(PATIENCE)
         project = self.root.name
+        try:
+            channel.send({"clean": True, **self.identity()})
+            answer = channel.receive(PATIENCE)
+        except Lost:
+            with self.changed:
+                self.lost.add(host)
+            raise
         if "failed" in answer:
             self.record(host, False, f"kept {project}: {answer['failed']}")
         elif isinstance(size := answer.get("removed"), int):
@@ -80,23 +84,24 @@ class FarmClean(Farm):
 
     def record(self, host: str, done: bool, text: str) -> None:
         with self.changed:
-            if self.answers.get(host) == done:
+            self.lost.discard(host)
+            if (host, text) in self.answers:
                 return
-            self.answers[host] = done
+            self.answers[host, text] = done
         self.say(f"{host} {text}")
 
     def run(self) -> None:
         time.sleep(WINDOW)
         with self.changed:
-            self.changed.wait_for(lambda: not self.busy)
+            self.changed.wait_for(lambda: not self.cleaning)
             self.closing.set()
             self.changed.wait_for(lambda: not self.attached, GRACE)
-            answers = dict(self.answers)
-        if not answers:
+            kept = self.lost | {host for (host, _), done in self.answers.items() if not done}
+            heard = bool(self.answers or self.lost)
+        if not heard:
             raise GstudioError(f"no worker answered: is gstudio worker {host_name()} running?")
-        kept = sorted(host for host, done in answers.items() if not done)
         if kept:
-            raise GstudioError(f"not cleaned: {', '.join(kept)}")
+            raise GstudioError(f"not cleaned: {', '.join(sorted(kept))}")
 
 
 def farm_clean(root: Path, environ: Mapping[str, str], out: TextIO) -> None:

@@ -3,8 +3,8 @@
 usage: work(host, jobs, environ, out), clean_cache(environ, out)
 
 The worker dials out and opens no port. It keeps a copy of each project it renders for in its cache
-directory and stops when a render command fails. SIGHUP and SIGTERM stop it as Ctrl-C does, and
-its commands with it.
+directory and removes one when the machine that renders runs gstudio farm clean. It stops when a
+render command fails. SIGHUP and SIGTERM stop it as Ctrl-C does, and its commands with it.
 """
 
 import fcntl
@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO
 
-from gstudio.bundle import inside, update
+from gstudio.bundle import CACHE_NAME, inside, update
 from gstudio.errors import GstudioError
 from gstudio.wire import (
     BEAT,
@@ -42,7 +42,6 @@ from gstudio.wire import (
 )
 
 RETRY = 2.0
-CACHE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*-[0-9a-f]{8}")
 LOCK_NAME = re.compile(rf"\.{CACHE_NAME.pattern}\.lock")
 
 
@@ -191,7 +190,7 @@ class Worker:
     def clean(self, channel: Channel, name: str) -> None:
         size = None
         try:
-            if (self.cache / name).is_dir():
+            if os.path.lexists(self.cache / name):
                 size = remove_copy(self.cache, name)
         except (GstudioError, OSError) as error:
             self.say(f"kept {name}: {error}")
