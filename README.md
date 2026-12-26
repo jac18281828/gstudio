@@ -253,7 +253,10 @@ gstudio render -j 1 --farm turntable    # here
   files, `renders/`, `build/frames/`, `__pycache__` and symbolic links to directories. The copy
   stays until `gstudio worker clean`, run on the worker, empties the cache. The cache is gstudio's
   own: keep nothing there. The clean leaves a copy that a running render is using, the key and
-  whatever a link in the cache points to. A host really named `clean` is `clean.local`.
+  whatever a link in the cache points to. `gstudio farm clean`, run in the project on the machine
+  that renders, has the workers waiting for it remove their copies of that project. It listens for
+  10 seconds, prints each worker that answers and cannot run during a farm render. A worker of 0.2.0
+  is only named: clean it there. A host really named `clean` is `clean.local`.
 - **Tools.** The worker needs what the render command runs, at the same version: `make` and gman
   1.4.0 or later for f3. gstudio does not check the version.
 - **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.

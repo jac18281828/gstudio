@@ -164,7 +164,7 @@ class Worker:
     def dial(self, sync: bool) -> Channel:
         connection = connect(self.host, self.port)
         try:
-            hello = {"host": host_name(), "sync": sync}
+            hello = {"host": host_name(), "sync": sync, "cleans": True}
             channel = open_channel(connection, self.key, WORKER, hello)
         except BaseException:
             connection.close()
@@ -180,10 +180,28 @@ class Worker:
             name = f"{welcome['name']}-{welcome['id']}"
             if not CACHE_NAME.fullmatch(name):
                 raise GstudioError(f'"{name}" is not a project name')
+            if "clean" in welcome:
+                self.clean(channel, name)
+                return
             with alone(self.cache, name):
                 root = self.cache / name
                 self.sync(channel, root, welcome)
                 self.serve_all(channel, root)
+
+    def clean(self, channel: Channel, name: str) -> None:
+        size = None
+        try:
+            if (self.cache / name).is_dir():
+                size = remove_copy(self.cache, name)
+        except (GstudioError, OSError) as error:
+            self.say(f"kept {name}: {error}")
+            channel.send({"failed": str(error)})
+        else:
+            if size is not None:
+                self.say(f"removed {name} ({size / 1e6:.0f} MB)")
+            channel.send({"removed": size})
+        while "over" not in channel.receive():
+            pass
 
     def answer(self, channel: Channel, patience: float | None = None) -> dict:
         message = channel.receive(patience)

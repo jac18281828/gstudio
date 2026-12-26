@@ -19,7 +19,7 @@ from unittest import mock
 
 from support import ProjectCase
 
-from gstudio import wire
+from gstudio import farm_clean, wire
 from gstudio.bundle import manifest, update
 from gstudio.errors import GstudioError
 from gstudio.farm import Farm
@@ -416,6 +416,92 @@ class CleanCacheTest(FarmCase):
         code, output = self.clean()
         self.assertEqual((code, output), (0, f"nothing to remove in {self.cache}\n"))
         self.assertFalse(self.cache.exists())
+
+
+class FarmCleanTest(FarmCase):
+    def setUp(self):
+        super().setUp()
+        self.write_project()
+        self.cache = cache_directory({"HOME": str(self.there)})
+        self.environ = {"HOME": str(self.here), "GSTUDIO_FARM_PORT": str(self.port)}
+        name = Farm.identity(mock.Mock(root=self.root.resolve()))
+        self.mine = self.cache / f"{name['name']}-{name['id']}"
+        self.other = self.cache / "other-0123abcd"
+        for path in (self.mine, self.other):
+            path.mkdir(parents=True)
+            (path / "a.tex").write_bytes(b"x" * 2_000_000)
+
+    def clean(self, window=6.0):
+        out = io.StringIO()
+        error = None
+        with mock.patch.object(farm_clean, "WINDOW", window):
+            try:
+                farm_clean.farm_clean(self.root, self.environ, out)
+            except GstudioError as failure:
+                error = str(failure)
+        return error, out.getvalue()
+
+    def test_a_waiting_worker_removes_this_project_once_and_waits_on(self):
+        worker = self.start(self.there, "worker", "localhost")
+        error, output = self.clean()
+        self.assertIsNone(error)
+        self.assertEqual(output.count(f"removed {self.root.name} (2 MB)"), 1, output)
+        self.assertEqual((self.mine.exists(), self.other.exists()), (False, True))
+        error, output = self.clean()
+        self.assertIsNone(error)
+        self.assertIn(f"had no copy of {self.root.name}", output)
+        self.assertIsNone(worker.poll())
+        worker.send_signal(signal.SIGINT)
+        code, output = self.finish(worker)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("lost", output)
+
+    def test_a_copy_in_use_is_reported(self):
+        self.start(self.there, "worker", "localhost")
+        with alone(self.cache, self.mine.name):
+            error, output = self.clean()
+        self.assertRegex(error, "^not cleaned: ")
+        self.assertIn("is in use by another gstudio here", output)
+        self.assertTrue(self.mine.exists())
+
+    def test_no_worker_is_an_error(self):
+        self.assertRegex(self.clean(0.1)[0], "^no worker answered")
+
+    def test_no_key_makes_none(self):
+        key = self.here / ".config/gstudio/farm.key"
+        key.unlink()
+        self.assertRegex(self.clean(0.1)[0], "^no farm key")
+        self.assertFalse(key.exists())
+
+    def test_outside_a_project_it_asks_nobody(self):
+        (self.root / "gstudio.json").unlink()
+        self.assertEqual(self.clean(0.1), (mock.ANY, ""))
+
+    def test_an_older_worker_is_named_and_gets_no_order(self):
+        seen = []
+
+        def old():
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    connection = socket.create_connection(("127.0.0.1", self.port))
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            hello = {"host": "old", "sync": True}
+            with open_channel(connection, KEY.encode(), WORKER, hello) as channel:
+                try:
+                    seen.append(channel.receive())
+                except wire.Lost as error:
+                    seen.append(str(error))
+
+        thread = threading.Thread(target=old, daemon=True)
+        thread.start()
+        error, output = self.clean(2.0)
+        thread.join(10)
+        self.assertEqual(error, "not cleaned: old")
+        self.assertIn("old runs an older gstudio", output)
+        self.assertEqual(seen, ["connection closed"])
 
 
 class BundleTest(unittest.TestCase):

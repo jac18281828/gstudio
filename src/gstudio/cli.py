@@ -16,6 +16,7 @@ from pathlib import Path
 from gstudio.clean import clean
 from gstudio.errors import one_line
 from gstudio.farm import Farm
+from gstudio.farm_clean import farm_clean
 from gstudio.listing import listing
 from gstudio.render import DEFAULT_JOBS, MAX_JOBS, render, render_one
 from gstudio.summary import summary
@@ -58,6 +59,10 @@ def run_worker(args: argparse.Namespace) -> None:
         args.parser.error("clean takes no -j")
     else:
         clean_cache(os.environ, sys.stdout)
+
+
+def run_farm(args: argparse.Namespace) -> None:
+    farm_clean(Path(), os.environ, sys.stdout)
 
 
 def run_bare(args: argparse.Namespace) -> None:
@@ -113,6 +118,11 @@ def build_parser() -> argparse.ArgumentParser:
         help='the machine that renders, or "clean" to empty the cache of project copies here',
     )
     add_jobs(added)
+
+    added = command("farm", run_farm, "have the waiting workers remove their copy of this project")
+    added.add_argument(
+        "action", choices=["clean"], metavar="clean", help="the one thing to ask of the farm"
+    )
     return parser
 
 

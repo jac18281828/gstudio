@@ -28,6 +28,8 @@ class CommandLineTest(ProjectCase):
             (("worker",), "gstudio worker: error: .*required: HOST"),
             (("worker", "--frame", "1", "a"), "error: unrecognized arguments: "),
             (("worker", "-j", "2", "clean"), "gstudio worker: error: clean takes no -j"),
+            (("farm",), "gstudio farm: error: .*required: clean"),
+            (("farm", "play"), "gstudio farm: error: argument clean: invalid choice: 'play'"),
         )
         for args, pattern in lines:
             with self.subTest(args=args):
@@ -45,6 +47,7 @@ class CommandLineTest(ProjectCase):
             ("summary", "NAME"),
             ("clean", "NAME"),
             ("worker", "HOST"),
+            ("farm", "clean"),
         ):
             with self.subTest(command=command):
                 self.assertRegex(whole.stdout, rf"(?m)^ +{command} +\w")

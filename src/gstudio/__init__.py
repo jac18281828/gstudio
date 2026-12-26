@@ -2,7 +2,7 @@
 
 usage: gstudio render [-j 1-4] [--farm] NAME | gstudio render --frame N NAME |
        gstudio summary|clean NAME | gstudio worker [-j 1-4] HOST |
-       gstudio worker clean
+       gstudio worker clean | gstudio farm clean
 
 A render project, RenderMan for one, keeps the files its renderer reads and a shot template per
 animation. Run gstudio from the project's root, which holds gstudio.json and anims/NAME/ with two
@@ -69,7 +69,8 @@ the other frames are still old: run gstudio clean NAME before the next full rend
 
 render --farm shares the frames with every Mac running gstudio worker HOST, HOST being this one: see
 gstudio.farm and gstudio.worker. gstudio worker clean, on the worker's machine, empties the cache
-of project copies it keeps.
+of project copies it keeps. gstudio farm clean, here, has the workers waiting for this machine
+remove their copies of this project: see gstudio.farm_clean.
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
 the frames up to date and to render, and a guess at the render time and the size of all the frames.

@@ -123,19 +123,25 @@ class Farm:
     def open(self, root: Path) -> None:
         self.root = root.resolve()
         self.port = farm_port(self.environ)
+        self.key = self.find_key()
+        try:
+            self.listener = socket.create_server(("0.0.0.0", self.port), backlog=16)
+        except OSError as error:
+            raise GstudioError(f"cannot listen on port {self.port}: {error.strerror}") from error
+        self.announce()
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def find_key(self) -> bytes:
         key = read_key(self.environ)
         if key is None:
             key = new_key()
             save_key(self.environ, key)
             self.say(f"new key {key.decode()}; each worker asks for it once")
-        self.key = key
-        try:
-            self.listener = socket.create_server(("0.0.0.0", self.port), backlog=16)
-        except OSError as error:
-            raise GstudioError(f"cannot listen on port {self.port}: {error.strerror}") from error
+        return key
+
+    def announce(self) -> None:
         self.say(f"waiting for workers: gstudio worker {host_name()}")
         self.say(f"their key is in {key_path(self.environ)}")
-        threading.Thread(target=self.accept, daemon=True).start()
 
     def accept(self) -> None:
         while not self.work.stopped:
@@ -159,38 +165,38 @@ class Farm:
                 finally:
                     self.strangers.release()
                 host = str(channel.peer.get("host"))
-                if channel.peer.get("sync"):
-                    self.welcome(channel)
-                channel.receive(PATIENCE)
-                self.count(1)
-                self.say(f"{host} joined")
-                try:
-                    self.feed(channel, host)
-                finally:
-                    self.count(-1)
+                self.attend(channel, host)
             except WrongKey:
                 self.say("refused a worker with the wrong key")
             except (Lost, GstudioError, OSError) as error:
                 if not self.work.over():
                     self.say(f"{host} left: {error}")
 
+    def attend(self, channel: Channel, host: str) -> None:
+        if channel.peer.get("sync"):
+            self.welcome(channel)
+        channel.receive(PATIENCE)
+        self.count(1)
+        self.say(f"{host} joined")
+        try:
+            self.feed(channel, host)
+        finally:
+            self.count(-1)
+
     def count(self, change: int) -> None:
         with self.work.changed:
             self.slots += change
 
-    def welcome(self, channel: Channel) -> None:
+    def identity(self) -> dict:
         place = f"{socket.gethostname()}:{self.root}"
+        return {"name": self.root.name, "id": hashlib.sha256(place.encode()).hexdigest()[:8]}
+
+    def welcome(self, channel: Channel) -> None:
         try:
             files = manifest(self.root)
         except OSError as error:
             self.refuse(channel, error)
-        channel.send(
-            {
-                "name": self.root.name,
-                "id": hashlib.sha256(place.encode()).hexdigest()[:8],
-                "files": files,
-            }
-        )
+        channel.send({**self.identity(), "files": files})
         while (name := channel.receive(PATIENCE).get("get")) is not None:
             if name not in files:
                 raise Lost(f"asked for {name}")
