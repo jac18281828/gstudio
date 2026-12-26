@@ -54,7 +54,7 @@ def summary(root: Path, name: str, environ: Mapping[str, str], out: TextIO) -> N
         guess = "no frame to measure yet; render --frame 1 makes one"
 
     print(
-        f"{name}: {len(frames)} frames, {animation.fps} fps, {animation.seconds} s",
+        f"{name}: {animation.length()}",
         file=out,
     )
     print(f"render: {len(frames) - stale} up to date, {stale} to render", file=out)

@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TextIO
 
-from gstudio.errors import GstudioError
+from gstudio.errors import one_line
 from gstudio.project import CONFIG_FILE
 from gstudio.render import ANIMATION_NAME, load_shot
 
@@ -25,10 +25,11 @@ def animation_names(root: Path) -> list[str]:
 
 def describe(root: Path, name: str, environ: Mapping[str, str]) -> str:
     try:
-        animation = load_shot(root, name, environ).animation
-    except (GstudioError, OSError) as error:
-        return f"cannot render: {' '.join(str(error).split())}"
-    return f"{animation.frames} frames, {animation.fps} fps, {animation.seconds} s"
+        shot = load_shot(root, name, environ)
+        shot.plan_all()
+    except Exception as error:
+        return f"cannot render: {one_line(error)}"
+    return shot.animation.length()
 
 
 def listing(root: Path, environ: Mapping[str, str], out: TextIO) -> None:

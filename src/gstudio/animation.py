@@ -71,6 +71,9 @@ class Animation:
     channels: dict[str, tuple[Fraction, Fraction]]
     description: str | None = None
 
+    def length(self) -> str:
+        return f"{self.frames} frames, {self.fps} fps, {self.seconds} s"
+
     def context(self, frame: int) -> dict:
         names = {
             "frame": frame,

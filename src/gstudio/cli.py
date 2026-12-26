@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gstudio.clean import clean
+from gstudio.errors import one_line
 from gstudio.listing import listing
 from gstudio.render import DEFAULT_JOBS, MAX_JOBS, render, render_one
 from gstudio.summary import summary
@@ -53,16 +54,15 @@ def parse(args: list[str]) -> Request | None:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if not args:
-        print(USAGE, end="\n\n")
-        listing(Path(), os.environ, sys.stdout)
-        return 0
-    request = parse(args)
-    if request is None:
+    request = parse(args) if args else None
+    if args and request is None:
         print(USAGE, file=sys.stderr)
         return 2
     try:
-        if request.command == "clean":
+        if request is None:
+            print(USAGE, end="\n\n")
+            listing(Path(), os.environ, sys.stdout)
+        elif request.command == "clean":
             clean(Path(), request.name, sys.stdout)
         elif request.command == "summary":
             summary(Path(), request.name, os.environ, sys.stdout)
@@ -71,7 +71,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             render(Path(), request.name, os.environ, sys.stdout, request.jobs)
     except Exception as error:
-        message = " ".join(str(error).split()) or type(error).__name__
-        print(f"gstudio: {message}", file=sys.stderr)
+        print(f"gstudio: {one_line(error)}", file=sys.stderr)
         return 1
     return 0

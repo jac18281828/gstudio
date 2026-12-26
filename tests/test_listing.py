@@ -48,11 +48,35 @@ class ListingTest(ProjectCase):
         self.assertRegex(empty, r"^  gstudio render empty  cannot render: .*anim\.json")
         self.assertIn("8 frames", good)
 
+    def test_a_template_that_fails_on_any_frame_cannot_render(self):
+        self.write_anim("late", template="${ROT} ${sqrt(1 - time)}\n")
+        self.write_anim("typo", template="${ROT} ${ROTT}\n")
+        late, typo = self.lines()[1:]
+        self.assertRegex(late, "cannot render: frame 6: ")
+        self.assertRegex(typo, "cannot render: frame 1: .*ROTT")
+
+    def test_an_odd_file_neither_ends_the_list_nor_spreads_over_lines(self):
+        self.write_anim("deep")
+        self.write_anim("good")
+        (self.root / "anims/deep/anim.json").write_text("[" * 200000)
+        deep, good = self.lines()[1:]
+        self.assertIn("cannot render: ", deep)
+        self.assertIn("8 frames", good)
+
+    def test_an_unreadable_anims_directory_is_one_line(self):
+        self.write_anim("spin")
+        anims = self.root / "anims"
+        anims.chmod(0)
+        self.addCleanup(anims.chmod, 0o755)
+        done = self.run_gstudio()
+        self.assertEqual(done.returncode, 1)
+        self.assertRegex(done.stderr, r"^gstudio: .*Permission denied.*\n$")
+
     def test_only_directories_that_can_name_an_animation_are_listed(self):
         self.write_anim("spin")
         (self.root / "anims/.hidden").mkdir()
         (self.root / "anims/two words").mkdir()
-        (self.root / "anims/notes.txt").write_text("x")
+        (self.root / "anims/notes").write_text("x")
         self.assertEqual(len(self.lines()), 2)
 
     def test_a_missing_project_file_is_named(self):
