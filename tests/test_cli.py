@@ -23,6 +23,10 @@ class CommandLineTest(ProjectCase):
             ("render", "--frame", "0", "a"),
             ("render", "--frame", "x", "a"),
             ("render", "--frame", "1", "-j", "2", "a"),
+            ("render", "--frame", "1", "--farm", "a"),
+            ("clean", "--farm", "a"),
+            ("worker",),
+            ("worker", "--frame", "1", "a"),
         )
         for args in lines:
             with self.subTest(args=args):
@@ -30,8 +34,9 @@ class CommandLineTest(ProjectCase):
                 self.assertEqual(done.returncode, 2)
                 self.assertEqual(
                     done.stderr,
-                    "usage: gstudio render [-j 1-4 | --frame N] NAME | "
-                    "gstudio summary|clean NAME\n",
+                    "usage: gstudio render [-j 1-4] [--farm] NAME | "
+                    "gstudio render --frame N NAME | gstudio summary|clean NAME | "
+                    "gstudio worker [-j 1-4] HOST\n",
                 )
                 self.assertEqual(done.stdout, "")
 

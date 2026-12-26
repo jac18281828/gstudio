@@ -1,6 +1,7 @@
 """Animate a render project: render a shot template once per frame and join the frames.
 
-usage: gstudio render [-j 1-4 | --frame N] NAME | gstudio summary|clean NAME
+usage: gstudio render [-j 1-4] [--farm] NAME | gstudio render --frame N NAME |
+       gstudio summary|clean NAME | gstudio worker [-j 1-4] HOST
 
 A render project, RenderMan for one, keeps the files its renderer reads and a shot template per
 animation. Run gstudio from the project's root, which holds gstudio.json and anims/NAME/ with two
@@ -64,6 +65,9 @@ frame size must be even.
 render --frame N renders only frame N, to the PNG a full render would write, even if that frame is
 up to date, and makes no movie. It prints the PNG with its seconds. After a changed asset or light
 the other frames are still old: run gstudio clean NAME before the next full render.
+
+render --farm shares the frames with every Mac running gstudio worker HOST, HOST being this one: see
+gstudio.farm and gstudio.worker. A spike.
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
 the frames up to date and to render, and a guess at the render time and the size of all the frames.
