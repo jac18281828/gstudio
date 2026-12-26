@@ -1,3 +1,8 @@
+# 0.1.1 (2026-12-26)
+
+* each version now has a GitHub release, with its changelog, the wheel and the source archive
+* the `gstudio` command is unchanged since 0.1.0
+
 # 0.1.0 (2026-12-26)
 
 First release.
