@@ -17,7 +17,8 @@ encoder. Jinja2 is the one Python dependency. The project's render command bring
 gman, for a RenderMan project.
 
 ```sh
-uv tool install --editable ~/src/gstudio
+uv tool install gstudio                    # the released version, from PyPI
+uv tool install --editable ~/src/gstudio   # a clone, for working on gstudio
 ```
 
 ## A project
