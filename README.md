@@ -256,10 +256,11 @@ gstudio render -j 1 --farm turntable    # here
   own: keep nothing there. The clean leaves a copy that a running render is using, the key and
   whatever a link in the cache points to. `gstudio farm clean`, run in the project on the machine
   that renders, has the workers waiting for it remove their copies of that project. It listens for
-  10 seconds, prints each worker that answers and cannot run during a farm render. A worker of 0.2.0
-  is only named: clean it there. Both name each copy that stays and then exit 1. A host really named
+  10 seconds, prints each worker that answers and cannot run during a farm render. An older
+  worker is only named: clean it there. Both name each copy that stays and then exit 1. A host really named
   `clean` is `clean.local`.
-- **Project name.** The project directory's name may hold only letters, digits, `_`, `-` and `.`.
+- **Project name.** The project directory's name holds only `a-z`, `A-Z`, `0-9`, `_`, `-` and `.`,
+  and does not start with `.`.
 - **Tools.** The worker needs what the render command runs, at the same version: `make` and gman
   1.4.0 or later for f3. gstudio does not check the version.
 - **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.

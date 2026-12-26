@@ -20,6 +20,7 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from stat import S_ISDIR
 from typing import TextIO
 
 from gstudio.bundle import CACHE_NAME, inside, update
@@ -70,7 +71,8 @@ def remove(path: Path) -> int:
         size = path.lstat().st_size
         path.unlink()
         return size
-    size = sum(file.lstat().st_size for file in path.rglob("*") if not file.is_dir())
+    states = [file.lstat() for file in path.rglob("*")]
+    size = sum(state.st_size for state in states if not S_ISDIR(state.st_mode))
     shutil.rmtree(path)
     return size
 
@@ -190,16 +192,16 @@ class Worker:
                 self.serve_all(channel, root)
 
     def clean(self, channel: Channel, name: str) -> None:
-        size = None
         try:
-            if os.path.lexists(self.cache / name):
-                size = remove_copy(self.cache, name)
+            (self.cache / name).lstat()
+            size = remove_copy(self.cache, name)
+        except FileNotFoundError:
+            channel.send({"removed": None})
         except (GstudioError, OSError) as error:
             self.say(f"kept {name}: {error}")
             channel.send({"failed": str(error)})
         else:
-            if size is not None:
-                self.say(f"removed {name} ({size / 1e6:.0f} MB)")
+            self.say(f"removed {name} ({size / 1e6:.0f} MB)")
             channel.send({"removed": size})
         while "over" not in channel.receive():
             pass

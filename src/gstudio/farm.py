@@ -124,8 +124,8 @@ class Farm:
         self.root = root.resolve()
         if not CACHE_NAME.fullmatch("{name}-{id}".format(**self.identity())):
             raise GstudioError(
-                f'the farm needs a project directory named with letters, digits, "_", "-" and ".", '
-                f'not "{self.root.name}"'
+                f'the farm needs a project directory named with a-z, A-Z, 0-9, "_", "-" and ".", '
+                f'and no "." first, not "{self.root.name}"'
             )
         self.port = farm_port(self.environ)
         self.key = self.find_key()

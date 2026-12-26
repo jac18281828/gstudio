@@ -406,6 +406,24 @@ class CleanCacheTest(FarmCase):
         self.assertRegex(output, f"(?m)^gstudio: a-0123abcd: {denied}; c-0123abcd: {denied}$")
         self.assertEqual([path.exists() for path in (*stuck, idle)], [True, True, False])
 
+    def test_a_cache_that_is_a_link_is_emptied_and_stays(self):
+        self.copy("a-0123abcd")
+        self.cache.rename(self.there / "disk")
+        self.cache.symlink_to(self.there / "disk")
+        self.assertEqual(self.clean()[0], 0)
+        self.assertFalse((self.there / "disk/a-0123abcd").exists())
+        self.assertTrue(self.cache.is_symlink())
+
+    def test_a_link_into_a_closed_directory_does_not_keep_a_copy(self):
+        copy, closed = self.copy("a-0123abcd"), self.there / "closed"
+        (closed / "inner").mkdir(parents=True)
+        (copy / "link").symlink_to(closed / "inner")
+        closed.chmod(0o000)
+        self.addCleanup(closed.chmod, 0o700)
+        code, output = self.clean()
+        self.assertEqual(code, 0, output)
+        self.assertFalse(copy.exists())
+
     def test_a_lock_that_is_a_link_leaves_its_target_alone(self):
         self.copy("a-0123abcd")
         target = self.there / "target"
@@ -495,6 +513,10 @@ class FarmCleanTest(FarmCase):
         error, output = self.clean(3.0)
         self.assertRegex(error, "^not cleaned: ")
         self.assertIn("Permission denied", output)
+        self.cache.chmod(0o600)
+        error, output = self.clean(3.0)
+        self.cache.chmod(0o700)
+        self.assertRegex(error, "^not cleaned: ")
         with alone(self.cache, self.mine.name):
             error, output = self.clean(3.0)
         self.assertRegex(error, "^not cleaned: ")
