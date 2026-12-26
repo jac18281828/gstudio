@@ -7,12 +7,12 @@ records a frame. A frame whose worker is lost or fails goes back to the front of
 """
 
 import hashlib
+import math
 import socket
 import threading
+import time
 from collections import Counter, deque
 from collections.abc import Callable, Mapping
-from multiprocessing import AuthenticationError
-from multiprocessing.connection import Connection, Listener
 from pathlib import Path
 from queue import SimpleQueue
 from typing import TextIO
@@ -22,18 +22,18 @@ from gstudio.errors import GstudioError
 from gstudio.render import Frame, prepare_frame, render_frame
 from gstudio.wire import (
     BEAT,
-    PROTOCOL,
+    PATIENCE,
+    RENDER,
+    Channel,
     Lost,
+    WrongKey,
     farm_port,
     host_name,
     key_path,
     new_key,
+    open_channel,
     read_key,
-    receive,
-    receive_bytes,
     save_key,
-    send,
-    send_bytes,
 )
 
 
@@ -95,8 +95,9 @@ class Farm:
         self.slots = 0
         self.rendered: Counter[str] = Counter()
         self.root = Path()
-        self.files: dict[str, dict] = {}
-        self.listener: Listener | None = None
+        self.key = b""
+        self.port = 0
+        self.listener: socket.socket | None = None
 
     def __enter__(self) -> "Farm":
         return self
@@ -121,92 +122,95 @@ class Farm:
         self.port = farm_port(self.environ)
         key = read_key(self.environ)
         if key is None:
-            text = new_key()
-            key = save_key(self.environ, text)
-            self.say(f"new key {text}; each worker asks for it once")
-        self.files = manifest(root)
+            key = new_key()
+            save_key(self.environ, key)
+            self.say(f"new key {key.decode()}; each worker asks for it once")
+        self.key = key
         try:
-            self.listener = Listener(("0.0.0.0", self.port), backlog=8, authkey=key)
+            self.listener = socket.create_server(("0.0.0.0", self.port), backlog=16)
         except OSError as error:
             raise GstudioError(f"cannot listen on port {self.port}: {error.strerror}") from error
-        size = sum(entry["size"] for entry in self.files.values()) / 1e6
-        self.say(f"{len(self.files)} project files, {size:.0f} MB; key in {key_path(self.environ)}")
         self.say(f"waiting for workers: gstudio worker {host_name()}")
+        self.say(f"their key is in {key_path(self.environ)}")
         threading.Thread(target=self.accept, daemon=True).start()
 
     def accept(self) -> None:
         while not self.work.stopped:
             try:
-                connection = self.listener.accept()
-            except AuthenticationError:
-                self.say("refused a worker with the wrong key")
-            except (OSError, EOFError):
+                connection, _ = self.listener.accept()
+            except OSError:
+                time.sleep(0.1)
                 continue
-            else:
-                threading.Thread(target=self.serve, args=(connection,), daemon=True).start()
+            threading.Thread(target=self.serve, args=(connection,), daemon=True).start()
 
-    def serve(self, connection: Connection) -> None:
+    def serve(self, connection: socket.socket) -> None:
         host = "a worker"
         with connection:
             try:
-                hello = receive(connection)
-                host = str(hello.get("host"))
-                if hello.get("protocol") != PROTOCOL:
-                    send(connection, {"refused": "another version of gstudio"})
-                    self.say(f"refused {host}: another version of gstudio")
-                    return
-                self.welcome(connection)
-                self.slots += 1
+                hello = {"host": host_name()}
+                channel = open_channel(connection, self.key, RENDER, hello)
+                host = str(channel.peer.get("host"))
+                if channel.peer.get("sync"):
+                    self.welcome(channel)
+                channel.receive(PATIENCE)
+                self.count(1)
                 self.say(f"{host} joined")
                 try:
-                    self.feed(connection, host)
+                    self.feed(channel, host)
                 finally:
-                    self.slots -= 1
-            except Lost as error:
+                    self.count(-1)
+            except WrongKey:
+                self.say("refused a worker with the wrong key")
+            except (Lost, GstudioError, OSError) as error:
                 if not self.work.over():
                     self.say(f"{host} left: {error}")
 
-    def welcome(self, connection: Connection) -> None:
+    def count(self, change: int) -> None:
+        with self.work.changed:
+            self.slots += change
+
+    def welcome(self, channel: Channel) -> None:
         place = f"{socket.gethostname()}:{self.root}"
-        send(
-            connection,
+        files = manifest(self.root)
+        channel.send(
             {
                 "name": self.root.name,
                 "id": hashlib.sha256(place.encode()).hexdigest()[:8],
-                "files": self.files,
-            },
+                "files": files,
+            }
         )
-        while (message := receive(connection, 600)).get("get") is not None:
-            name = message["get"]
-            if name not in self.files:
+        while (name := channel.receive(PATIENCE).get("get")) is not None:
+            if name not in files:
                 raise Lost(f"asked for {name}")
             try:
                 data = (self.root / name).read_bytes()
-            except OSError as error:
-                raise Lost(f"{name}: {error.strerror}") from error
-            send_bytes(connection, data)
+            except FileNotFoundError:
+                channel.send({"gone": True})
+            else:
+                channel.send({"gone": False})
+                channel.send_bytes(data)
+        channel.send({"synced": True})
 
-    def feed(self, connection: Connection, host: str) -> None:
+    def feed(self, channel: Channel, host: str) -> None:
         while not self.work.over():
             frame = self.work.take(BEAT)
             if frame is None:
                 if self.work.stopped:
                     break
-                send(connection, {"wait": True})
+                channel.send({"wait": True})
                 continue
             try:
-                seconds = self.render_remotely(connection, frame)
+                seconds = self.render_remotely(channel, frame)
             except BaseException:
                 self.work.give_back(frame)
                 raise
             self.rendered[host] += 1
             self.work.results.put((frame, seconds))
-        send(connection, {"over": True})
+        channel.send({"over": True})
 
-    def render_remotely(self, connection: Connection, frame: Frame) -> float:
+    def render_remotely(self, channel: Channel, frame: Frame) -> float:
         prepare_frame(self.root, frame)
-        send(
-            connection,
+        channel.send(
             {
                 "frame": frame.number,
                 "command": frame.command,
@@ -215,14 +219,14 @@ class Farm:
                 "text": frame.text.decode(),
             },
         )
-        while "beat" in (message := receive(connection)):
+        while "beat" in (message := channel.receive()):
             pass
         if "failed" in message:
             raise Lost(f"frame {frame.number}: {message['failed']}")
         seconds = message.get("seconds")
-        if not isinstance(seconds, int | float):
+        if not isinstance(seconds, int | float) or not 0 <= seconds < math.inf:
             raise Lost("sent no time for its frame")
-        data = receive_bytes(connection)
+        data = channel.receive_bytes()
         partial = self.root / frame.stem.with_suffix(".partial.png")
         partial.write_bytes(data)
         partial.replace(self.root / frame.png)

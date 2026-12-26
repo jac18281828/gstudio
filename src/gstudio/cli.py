@@ -48,7 +48,7 @@ def parse(args: list[str]) -> Request | None:
                     return None
                 options[flag] = value[0]
                 del rest[at : at + 2]
-    if len(rest) != 1 or len(options) > 1 or rest[0].startswith("-"):
+    if len(rest) != 1 or len(options) > 1:
         return None
     if "-j" in options:
         jobs = options["-j"]

@@ -3,11 +3,13 @@
 usage: manifest(root), update(root, wanted, fetch)
 
 The list is every file under the root except hidden ones, renders/, build/frames/ and __pycache__.
-A symbolic link to a file travels as the file; a link to a directory is left out.
+A symbolic link to a file travels as the file; a link to a directory is left out. fetch returns
+a file as it is now, or None once it is gone.
 """
 
 import hashlib
 import os
+import shutil
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
@@ -44,10 +46,13 @@ def manifest(root: Path) -> dict[str, dict]:
     entries = {}
     for name in project_files(root):
         path = root / name
-        status = path.stat()
+        try:
+            status = path.stat()
+            content = digest(path)
+        except FileNotFoundError:
+            continue
         entries[name] = {
-            "size": status.st_size,
-            "sha256": digest(path),
+            "sha256": content,
             "mtime": status.st_mtime_ns,
             "executable": bool(status.st_mode & 0o100),
         }
@@ -61,7 +66,9 @@ def inside(name: str) -> PurePosixPath:
     return path
 
 
-def update(root: Path, wanted: dict[str, dict], fetch: Callable[[str], bytes]) -> tuple[int, int]:
+def update(
+    root: Path, wanted: dict[str, dict], fetch: Callable[[str], bytes | None]
+) -> tuple[int, int]:
     for name in wanted:
         inside(name)
     root.mkdir(parents=True, exist_ok=True)
@@ -72,8 +79,11 @@ def update(root: Path, wanted: dict[str, dict], fetch: Callable[[str], bytes]) -
         path = root / name
         if not path.is_file() or digest(path) != entry["sha256"]:
             data = fetch(name)
-            if hashlib.sha256(data).hexdigest() != entry["sha256"]:
-                raise GstudioError(f"{name}: changed while it was being sent")
+            if data is None:
+                path.unlink(missing_ok=True)
+                continue
+            if path.is_dir():
+                shutil.rmtree(path)
             path.parent.mkdir(parents=True, exist_ok=True)
             partial = path.with_name(f".{path.name}.partial")
             partial.write_bytes(data)

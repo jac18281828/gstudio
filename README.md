@@ -227,26 +227,34 @@ may finish in any order, and their commands' output interleaves. A command must 
 file between frames; use `-j 1` for one that does. A failed frame starts no more frames, and those
 already rendering finish and are kept.
 
-## A second Mac (spike)
+## A render farm
 
-`gstudio render --farm <name>` shares the frames with every Mac on the network that runs a worker.
+`gstudio render --farm <name>` shares the frames with every machine that runs a worker for this one.
 `-j` counts the frames rendering here; a worker's own `-j`, two by default, counts its frames.
 
 ```sh
-gstudio worker -j 1 AG-MacBook-Pro      # on the other Mac: the host name of the one that renders
+gstudio worker -j 1 AG-MacBook-Pro      # on the other machine: the host name of the one that renders
 gstudio render -j 1 --farm turntable    # here
 ```
 
-- The worker dials out and opens no port. The render listens on TCP 47810 while it runs;
-  `GSTUDIO_FARM_PORT` changes that on both Macs.
-- The first `--farm` render prints a key and the worker asks for it once. Both keep it in
-  `~/.config/gstudio/farm.key`. The key proves who is calling; the traffic is not encrypted.
-- The worker copies the project to `~/Library/Caches/gstudio/`, all but hidden files, `renders/`
-  and `build/frames/`, and later fetches only what changed.
-- The worker's Mac needs the tools the render command runs, at the same version: `make` and gman
+- **Network.** The worker dials out and opens no port. The render listens on TCP 47810 while it
+  runs; `GSTUDIO_FARM_PORT` changes that on both. A name without a dot is looked up as `NAME.local`;
+  an address or a full name is used as it is.
+- **Key.** The first `--farm` render prints a key and the worker asks for it once. Both keep it in
+  `~/.config/gstudio/farm.key`; copy the file to a worker nobody sits at. Every message, commands
+  and frames alike, is signed with the key, so nobody without it can give a worker a command or a
+  render a frame. Nothing is encrypted: anyone on the network can read the project's files. Whoever
+  holds the key can run any command on a worker.
+- **A new key.** Delete `farm.key` on the machine that renders, render once, replace the file on each
+  worker and restart it.
+- **Files.** The worker copies the project to its cache, `~/Library/Caches/gstudio/` on macOS and
+  `~/.cache/gstudio/` on Linux, and later fetches only what changed. It gets everything but hidden
+  files, `renders/`, `build/frames/`, `__pycache__` and symbolic links to directories.
+- **Tools.** The worker needs what the render command runs, at the same version: `make` and gman
   1.4.0 or later for f3. gstudio does not check the version.
-- A lost worker's frame renders again on another machine. A worker whose command fails stops, and
-  its frame renders elsewhere.
+- **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.
+  A worker whose command fails stops, and its frame renders elsewhere. One worker process per
+  machine serves a project; use `-j` for more frames.
 
 ## One frame
 

@@ -3,6 +3,7 @@
 usage: uv run python -I -m unittest discover -s tests
 """
 
+import io
 import os
 import shlex
 import signal
@@ -10,21 +11,27 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from support import ProjectCase
 
+from gstudio import wire
 from gstudio.bundle import manifest, update
 from gstudio.errors import GstudioError
+from gstudio.farm import Farm
+from gstudio.render import render
+from gstudio.wire import WORKER, open_channel
 
 FRAMES = 8
 KEY = "0123456789abcdef01234567"
 MAIN = "import sys, gstudio; sys.exit(gstudio.main())"
 
 
-class FarmTest(ProjectCase):
+class FarmCase(ProjectCase):
     def setUp(self):
         super().setUp()
         with socket.socket() as probe:
@@ -40,17 +47,21 @@ class FarmTest(ProjectCase):
         (path / ".config/gstudio/farm.key").write_text(key + "\n")
         return path
 
-    def start(self, home, *args):
+    def start(self, home, *args, typed=None):
         process = subprocess.Popen(
             [sys.executable, "-I", "-c", MAIN, *args],
             cwd=self.root,
             env={**os.environ, "HOME": str(home), "GSTUDIO_FARM_PORT": str(self.port)},
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             start_new_session=True,
             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
         )
+        process.stdin.write(typed or "")
+        process.stdin.close()
+        process.stdin = None
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)
         self.addCleanup(process.kill)
@@ -79,6 +90,8 @@ class FarmTest(ProjectCase):
         lines = (self.tools / "where.log").read_text().splitlines()
         return [(place, int(frame)) for place, frame in map(str.split, lines)]
 
+
+class FarmTest(FarmCase):
     def test_a_worker_renders_frames_and_the_next_run_skips_them(self):
         hold = f"until grep -q there {self.log}; do sleep 0.05; done"
         self.project(here=f"[ {{frame}} = 1 ] || {{{{ {hold}; }}}}")
@@ -141,6 +154,122 @@ class FarmTest(ProjectCase):
         self.assertIn("another key", output)
 
 
+class FarmFailureTest(FarmCase):
+    HOLD = "until grep -q there {log}; do sleep 0.05; done"
+
+    def held(self, there):
+        hold = self.HOLD.format(log=self.log)
+        self.project(there=there, here=f"[ {{frame}} = 1 ] || {{{{ {hold}; }}}}")
+
+    def test_a_worker_frozen_half_way_through_a_png_gives_its_frame_back(self):
+        taken = threading.Event()
+        mark = shlex.quote(str(self.tools / "taken"))
+        self.write_project(
+            render=f"n=0; until [ {{frame}} = 1 ] || [ -e {mark} ]"
+            f" || [ $n = 200 ]; do sleep 0.05; n=$((n+1)); done; {self.command}"
+        )
+        self.write_anim()
+        environ = {"HOME": str(self.here), "GSTUDIO_FARM_PORT": str(self.port)}
+        out = io.StringIO()
+
+        def freeze():
+            while True:
+                try:
+                    connection = socket.create_connection(("127.0.0.1", self.port))
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            self.addCleanup(connection.close)
+            channel = open_channel(connection, KEY.encode(), WORKER, {"host": "frozen"})
+            channel.send({"ready": True})
+            while "frame" not in channel.receive():
+                pass
+            channel.send({"seconds": 1.0})
+            size = (1000).to_bytes(8)
+            channel.write(size + channel.tag(channel.sending, channel.sent, b"size", size) + b"x")
+            (self.tools / "taken").touch()
+            taken.set()
+
+        with mock.patch.object(wire, "SILENCE", 1.0):
+            thread = threading.Thread(target=freeze, daemon=True)
+            thread.start()
+            with Farm(environ, out) as farm:
+                movie = render(self.root, "spin", environ, out, 1, farm)
+            thread.join(10)
+        self.assertTrue(taken.is_set())
+        self.assertTrue(movie.is_file())
+        self.assertIn("frozen left: silent", out.getvalue())
+        self.assertEqual(sorted(self.frame_numbers(self.calls())), list(range(1, FRAMES + 1)))
+
+    def test_a_client_that_says_nothing_keeps_no_worker_out(self):
+        self.held(there="true")
+        process = self.start(self.here, "render", "-j", "1", "--farm", "spin")
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                silent = socket.create_connection(("127.0.0.1", self.port))
+                break
+            except OSError:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.02)
+        self.addCleanup(silent.close)
+        self.start(self.there, "worker", "-j", "1", "localhost")
+        code, output = self.finish(process)
+        self.assertEqual(code, 0, output)
+        self.assertIn("there", [place for place, _ in self.where()])
+
+    def test_stopping_a_worker_stops_its_command(self):
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(signal=number.name):
+                (self.tools / "where.log").unlink(missing_ok=True)
+                pid = self.tools / f"pid{number}"
+                self.held(there=f"echo $$ > {shlex.quote(str(pid))}; sleep 60")
+                worker = self.start(self.there, "worker", "-j", "1", "localhost")
+                process = self.start(self.here, "render", "-j", "1", "--farm", "spin")
+                self.wait_for("there")
+                deadline = time.monotonic() + 10
+                while not (pid.exists() and pid.read_text().strip()):
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                worker.send_signal(number)
+                code, output = self.finish(worker)
+                self.assertEqual(code, 0, output)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid.read_text()), 0)
+                self.assertEqual(self.finish(process)[0], 0)
+                self.run_gstudio("clean", "spin")
+
+    def test_a_second_worker_process_leaves_the_first_alone(self):
+        self.held(there="sleep 3")
+        first = self.start(self.there, "worker", "-j", "1", "localhost")
+        process = self.start(self.here, "render", "-j", "1", "--farm", "spin")
+        self.wait_for("there")
+        code, output = self.finish(self.start(self.there, "worker", "-j", "1", "localhost"))
+        self.assertEqual(code, 1)
+        self.assertIn("another worker here is using project", output)
+        self.assertEqual(self.finish(process)[0], 0)
+        self.assertIsNone(first.poll())
+
+    def test_a_typed_key_is_kept_only_once_it_works(self):
+        self.held(there="true")
+        new = Path(self.tmp.name) / "newthere"
+        new.mkdir()
+        saved = new / ".config/gstudio/farm.key"
+        code, output = self.finish(self.start(new, "worker", "localhost", typed="short\n"))
+        self.assertEqual((code, saved.exists()), (1, False))
+        code, output = self.finish(self.start(new, "worker", "localhost"))
+        self.assertIn("no key: put it in", output)
+        process = self.start(self.here, "render", "-j", "1", "--farm", "spin")
+        code, output = self.finish(self.start(new, "worker", "localhost", typed="f" * 24 + "\n"))
+        self.assertIn("has another key", output)
+        self.assertFalse(saved.exists())
+        self.start(new, "worker", "localhost", typed=KEY + "\n")
+        self.wait_for("there")
+        self.assertEqual(saved.read_text(), KEY + "\n")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.finish(process)[0], 0)
+
+
 class BundleTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -164,6 +293,22 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(update(self.copy, manifest(self.source), self.fetch)[0], 1)
         self.assertFalse((self.copy / "a.rib").exists())
         self.assertEqual((self.copy / "build/tex/b.tex").read_text(), "new")
+
+    def test_a_file_that_went_since_the_list_was_made_is_left_out(self):
+        files = manifest(self.source)
+        update(self.copy, {"a.rib": files["a.rib"]}, self.fetch)
+        files["a.rib"]["sha256"] = "changed"
+        update(self.copy, files, lambda name: None if name == "a.rib" else self.fetch(name))
+        self.assertFalse((self.copy / "a.rib").exists())
+        self.assertTrue((self.copy / "build/tex/b.tex").exists())
+
+    def test_a_directory_gives_way_to_a_file_of_its_name(self):
+        update(self.copy, manifest(self.source), self.fetch)
+        (self.source / "build/tex/b.tex").unlink()
+        (self.source / "build/tex").rmdir()
+        (self.source / "build/tex").write_text("file")
+        update(self.copy, manifest(self.source), self.fetch)
+        self.assertEqual((self.copy / "build/tex").read_text(), "file")
 
     def test_a_path_outside_the_project_is_refused(self):
         for name in ("../x", "/x", "a/../../x"):
