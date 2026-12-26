@@ -3,8 +3,9 @@
 usage: work(host, jobs, environ, out), clean_cache(environ, out)
 
 The worker dials out and opens no port. It keeps a copy of each project it renders for in its cache
-directory and removes one when the machine that renders runs gstudio farm clean. It stops when a
-render command fails. SIGHUP and SIGTERM stop it as Ctrl-C does, and its commands with it.
+directory and removes one when the machine that renders runs gstudio farm clean. It runs a frame's
+steps before its render command, once for all its slots, and stops when a step or a render command
+fails. SIGHUP and SIGTERM stop it as Ctrl-C does, and its commands with it.
 """
 
 import fcntl
@@ -25,6 +26,7 @@ from typing import TextIO
 
 from gstudio.bundle import CACHE_NAME, inside, update
 from gstudio.errors import GstudioError
+from gstudio.steps import StepCall, StepFailed, Steps
 from gstudio.wire import (
     BEAT,
     PATIENCE,
@@ -139,6 +141,17 @@ def stop_command(process: subprocess.Popen) -> None:
             raise
 
 
+class Heartbeat:
+    def __init__(self, channel: Channel):
+        self.channel = channel
+        self.sent = time.monotonic()
+
+    def __call__(self) -> None:
+        if time.monotonic() - self.sent >= BEAT:
+            self.channel.send({"beat": True})
+            self.sent = time.monotonic()
+
+
 class Worker:
     def __init__(self, host: str, jobs: int, environ: Mapping[str, str], out: TextIO):
         self.host = full_name(host)
@@ -167,7 +180,7 @@ class Worker:
     def dial(self, sync: bool) -> Channel:
         connection = connect(self.host, self.port)
         try:
-            hello = {"host": host_name(), "sync": sync, "cleans": True}
+            hello = {"host": host_name(), "sync": sync, "cleans": True, "steps": True}
             channel = open_channel(connection, self.key, WORKER, hello)
         except BaseException:
             connection.close()
@@ -220,11 +233,12 @@ class Worker:
         count, size = update(root, welcome["files"], fetch)
         channel.send({"get": None})
         channel.receive()
-        for left in ("build/frames", "renders"):
+        for left in ("build/frames", "build/steps", "renders"):
             shutil.rmtree(root / left, ignore_errors=True)
         self.say(f"{welcome['name']}: fetched {count} files, {size / 1e6:.0f} MB; ready")
 
     def serve_all(self, channel: Channel, root: Path) -> None:
+        self.steps = Steps(root)
         others = [
             threading.Thread(target=self.guard, args=(self.join, root))
             for _ in range(self.jobs - 1)
@@ -262,14 +276,30 @@ class Worker:
             if "frame" in message:
                 self.render(channel, root, message)
 
+    def make_steps(self, root: Path, frame: int, calls: list[StepCall], beat: Heartbeat) -> None:
+        def waiting() -> None:
+            if self.leaving.is_set():
+                raise Lost("the worker is stopping")
+            beat()
+
+        for call in calls:
+            self.steps.make(call, frame, lambda command: self.run(root, command, beat), waiting)
+
     def render(self, channel: Channel, root: Path, job: dict) -> None:
         source, output = root / inside(job["input"]), root / inside(job["output"])
+        calls = [StepCall.received(step) for step in job.get("steps", [])]
         for path in (source, output):
             path.parent.mkdir(parents=True, exist_ok=True)
         output.unlink(missing_ok=True)
         source.write_text(job["text"])
         started = time.monotonic()
-        code = self.run(channel, root, job["command"])
+        beat = Heartbeat(channel)
+        try:
+            self.make_steps(root, job["frame"], calls, beat)
+        except StepFailed as error:
+            channel.send({"failed": error.why})
+            raise
+        code = self.run(root, job["command"], beat)
         seconds = time.monotonic() - started
         if code != 0 or not output.is_file():
             why = f"the render command exited {code}" if code else "the render command wrote no PNG"
@@ -283,9 +313,9 @@ class Worker:
             path.unlink()
         self.say(f"frame {job['frame']}  {seconds:.1f} s")
 
-    def run(self, channel: Channel, root: Path, command: str) -> int:
+    def run(self, root: Path, command: str, beat: Heartbeat) -> int:
+        beat()
         process = subprocess.Popen(["/bin/sh", "-c", command], cwd=root, start_new_session=True)
-        beat = time.monotonic()
         try:
             while True:
                 try:
@@ -294,9 +324,7 @@ class Worker:
                     pass
                 if self.leaving.is_set():
                     raise Lost("the worker is stopping")
-                if time.monotonic() - beat >= BEAT:
-                    channel.send({"beat": True})
-                    beat = time.monotonic()
+                beat()
         finally:
             if process.returncode is None:
                 stop_command(process)

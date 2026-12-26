@@ -1,10 +1,11 @@
 """List the project files a worker needs and bring a worker's copy up to date.
 
-usage: manifest(root), update(root, wanted, fetch)
+usage: manifest(root), update(root, wanted, fetch), files_at(root, path)
 
-The list is every file under the root except hidden ones, renders/, build/frames/ and __pycache__.
-A symbolic link to a file travels as the file; a link to a directory is left out. fetch returns
-a file as it is now, or None once it is gone.
+The list is every file under the root except hidden ones, renders/, build/frames/, build/steps/ and
+__pycache__. A symbolic link to a file travels as the file; a link to a directory is left out. fetch
+returns a file as it is now, or None once it is gone. files_at picks the files that a path in the
+project stands for by the same rule.
 """
 
 import hashlib
@@ -16,7 +17,8 @@ from pathlib import Path, PurePosixPath
 
 from gstudio.errors import GstudioError
 
-LEFT_OUT = ("renders", "build/frames")
+LEFT_OUT = ("renders", "build/frames", "build/steps")
+PROJECT_ROOT = PurePosixPath()
 CACHE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*-[0-9a-f]{8}")
 
 
@@ -25,23 +27,37 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def project_files(root: Path) -> list[str]:
+def travels(directory: PurePosixPath) -> bool:
+    name = directory.name
+    return (
+        not name.startswith(".") and name != "__pycache__" and directory.as_posix() not in LEFT_OUT
+    )
+
+
+def project_files(root: Path, below: PurePosixPath = PROJECT_ROOT) -> list[str]:
     found = []
-    for directory, names, files in os.walk(root):
-        here = Path(directory).relative_to(root)
-        names[:] = [
-            name
-            for name in names
-            if not name.startswith(".")
-            and name != "__pycache__"
-            and (here / name).as_posix() not in LEFT_OUT
-        ]
+    for directory, names, files in os.walk(root / below):
+        here = PurePosixPath(Path(directory).relative_to(root))
+        names[:] = [name for name in names if travels(here / name)]
         found += [
             (here / name).as_posix()
             for name in files
             if not name.startswith(".") and (root / here / name).is_file()
         ]
     return sorted(found)
+
+
+def files_at(root: Path, path: PurePosixPath) -> list[str]:
+    for end in range(1, len(path.parts) + 1):
+        directory = PurePosixPath(*path.parts[:end])
+        if (root / directory).is_dir():
+            if (root / directory).is_symlink() or not travels(directory):
+                return []
+    if (root / path).is_dir():
+        return project_files(root, path)
+    if not path.name.startswith(".") and (root / path).is_file():
+        return [path.as_posix()]
+    return []
 
 
 def manifest(root: Path) -> dict[str, dict]:

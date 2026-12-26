@@ -10,6 +10,7 @@ from typing import TextIO
 from gstudio.errors import one_line
 from gstudio.project import CONFIG_FILE
 from gstudio.render import ANIMATION_NAME, load_shot
+from gstudio.steps import Hashes
 
 
 def animation_names(root: Path) -> list[str]:
@@ -23,9 +24,9 @@ def animation_names(root: Path) -> list[str]:
     )
 
 
-def describe(root: Path, name: str, environ: Mapping[str, str]) -> str:
+def describe(root: Path, name: str, environ: Mapping[str, str], hashes: Hashes) -> str:
     try:
-        shot = load_shot(root, name, environ)
+        shot = load_shot(root, name, environ, hashes)
         shot.plan_all()
     except Exception as error:
         return f"cannot render: {one_line(error)}"
@@ -43,6 +44,8 @@ def listing(root: Path, environ: Mapping[str, str], out: TextIO) -> None:
         return
     words = {name: f"-- {name}" if name.startswith("-") else name for name in names}
     width = max(map(len, words.values()))
+    hashes = Hashes(root)
     print("this project's animations:", file=out)
     for name in names:
-        print(f"  gstudio render {words[name]:<{width}}  {describe(root, name, environ)}", file=out)
+        about = describe(root, name, environ, hashes)
+        print(f"  gstudio render {words[name]:<{width}}  {about}", file=out)

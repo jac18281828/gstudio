@@ -9,12 +9,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
-from gstudio.animation import Animation, load_animation
-from gstudio.dialect import ShotTemplate
+from gstudio.animation import Animation, Blend, load_animation
+from gstudio.dialect import ShotTemplate, format_number
 from gstudio.errors import GstudioError
 from gstudio.movie import check_size, encode, png_size
 from gstudio.progress import Progress
-from gstudio.project import Project, load_project
+from gstudio.project import (
+    STEP_FIELDS,
+    Project,
+    channel_reference,
+    load_project,
+    placeholders,
+)
+from gstudio.steps import Hashes, StepCall, Steps, hash_of, plan_calls, prune
 
 if TYPE_CHECKING:
     from gstudio.farm import Farm
@@ -43,18 +50,6 @@ def holds(path: Path, content: bytes) -> bool:
     return path.is_file() and path.read_bytes() == content
 
 
-def render_bodies(
-    template: ShotTemplate, animation: Animation, numbers: Iterable[int]
-) -> list[str]:
-    bodies = []
-    for frame in numbers:
-        try:
-            bodies.append(template.render(animation.context(frame)))
-        except GstudioError as error:
-            raise GstudioError(f"frame {frame}: {error}") from error
-    return bodies
-
-
 def pending_path(stem: Path) -> Path:
     return stem.with_suffix(".pending.rib")
 
@@ -66,6 +61,8 @@ class Frame:
     stem: Path
     text: bytes
     command: str
+    steps: tuple[StepCall, ...] = ()
+    reads: str | None = None
 
     @property
     def record(self) -> Path:
@@ -80,6 +77,10 @@ class Frame:
         return self.stem.with_suffix(".cmd")
 
     @property
+    def reads_record(self) -> Path:
+        return self.stem.with_suffix(".reads")
+
+    @property
     def time_record(self) -> Path:
         return self.stem.with_suffix(".time")
 
@@ -88,6 +89,7 @@ class Frame:
             (root / self.png).exists()
             and holds(root / self.record, self.text)
             and holds(root / self.command_record, self.command.encode())
+            and (self.reads is None or holds(root / self.reads_record, self.reads.encode()))
         )
 
 
@@ -97,6 +99,7 @@ class Shot:
     project: Project
     animation: Animation
     template: ShotTemplate
+    hashes: Hashes
 
     @property
     def digits(self) -> int:
@@ -106,23 +109,106 @@ class Shot:
     def renders(self) -> Path:
         return Path("renders") / self.name
 
+    def values(self, number: int) -> dict[str, str]:
+        values = {"frame": str(number), "name": self.name}
+        for channel in self.animation.channels:
+            value = self.animation.value(channel, number)
+            if isinstance(value, Blend):
+                values[f"{channel}.from"] = value.start
+                values[f"{channel}.to"] = value.end
+                values[f"{channel}.mix"] = format_number(value.mix)
+            else:
+                values[channel] = format_number(value)
+        return {**values, **self.project.parameters}
+
     def plan(self, numbers: Iterable[int]) -> list[Frame]:
-        numbers = list(numbers)
-        bodies = render_bodies(self.template, self.animation, numbers)
+        steps, reads = self.project.steps, self.project.reads
+        shared = hash_of(self.hashes.of(reads, 'gstudio.json: "reads"')) if reads else None
         frames = []
-        for number, body in zip(numbers, bodies, strict=True):
+        for number in numbers:
             stem = f"{self.name}_f{number:0{self.digits}d}"
             png = self.renders / "frames" / f"{stem}.png"
             path = Path("build") / "frames" / stem
-            command = self.project.command_line(pending_path(path), png, number, self.name)
-            frames.append(Frame(number, png, path, body.encode(), command))
+            try:
+                calls = ()
+                if steps:
+                    calls = plan_calls(steps, self.values(number), self.name, self.hashes)
+                outputs = {call.name: call.output for call in calls}
+                context = {**self.animation.context(number), **outputs, "output": png.as_posix()}
+                body = self.template.render(context)
+            except GstudioError as error:
+                raise GstudioError(f"frame {number}: {error}") from error
+            command = self.project.command_line(pending_path(path), png, number, self.name, outputs)
+            frames.append(Frame(number, png, path, body.encode(), command, calls, shared))
         return frames
 
     def plan_all(self) -> list[Frame]:
         return self.plan(range(1, self.animation.frames + 1))
 
 
-def load_shot(root: Path, name: str, environ: Mapping[str, str]) -> Shot:
+def step_channels(shot: Shot, path: Path) -> set[str]:
+    project, animation = shot.project, shot.animation
+    outputs = {step.name for step in project.steps}
+    channels = set()
+    for step in project.steps:
+        where = f'{path}: step "{step.name}"'
+        for placeholder in sorted(step.placeholders() - outputs - set(STEP_FIELDS)):
+            base, field = channel_reference(placeholder)
+            if base in project.parameters:
+                if base in animation.channels:
+                    raise GstudioError(
+                        f"{where}: {{{placeholder}}} names both a channel and a parameter"
+                    )
+                if field is None:
+                    continue
+            if base not in animation.channels:
+                raise GstudioError(f'{where} reads channel "{base}", which {shot.name} lacks')
+            if animation.named(base) and field is None:
+                raise GstudioError(
+                    f'{where} reads {{{base}}}, but channel "{base}" holds names: '
+                    f"write {{{base}.from}}, {{{base}.to}} or {{{base}.mix}}"
+                )
+            if field is not None and not animation.named(base):
+                raise GstudioError(
+                    f'{where} reads {{{placeholder}}}, but channel "{base}" is a number: '
+                    f"write {{{base}}}"
+                )
+            channels.add(base)
+    return channels
+
+
+def check_shot(shot: Shot, source: Path) -> None:
+    project, animation, template = shot.project, shot.animation, shot.template
+    names = template.names()
+    taken = {"output", *(step.name for step in project.steps)}
+    if project.steps:
+        taken.add("name")
+    for channel in sorted(animation.channels):
+        if channel in taken:
+            raise GstudioError(
+                f'{source / "anim.json"}: channel "{channel}" is a name gstudio already uses'
+            )
+    for channel in sorted(names & set(animation.channels)):
+        if animation.named(channel):
+            raise GstudioError(
+                f'{template.label}: reads "{channel}", a channel of names, which only a step reads'
+            )
+    read = names | step_channels(shot, source / "anim.json")
+    if unread := sorted(set(animation.channels) - read):
+        raise GstudioError(f'{template.label}: never reads channel "{unread[0]}"')
+    used = names | placeholders(project.command)
+    for step in reversed(project.steps):
+        if step.name not in used:
+            raise GstudioError(
+                f'{template.label}: nothing reads the output of step "{step.name}": '
+                'not the template, "render" or a later step'
+            )
+        used |= placeholders(step.run)
+
+
+def load_shot(
+    root: Path, name: str, environ: Mapping[str, str], hashes: Hashes | None = None
+) -> Shot:
     check_name(name)
     project = load_project(root, environ)
     source = Path("anims") / name
@@ -131,10 +217,9 @@ def load_shot(root: Path, name: str, environ: Mapping[str, str]) -> Shot:
     animation = load_animation(root / source / "anim.json")
     template_path = source / project.template
     template = ShotTemplate(root / template_path, str(template_path))
-    unread = sorted(set(animation.channels) - template.names())
-    if unread:
-        raise GstudioError(f'{template_path}: never reads channel "{unread[0]}"')
-    return Shot(name, project, animation, template)
+    shot = Shot(name, project, animation, template, hashes or Hashes(root))
+    check_shot(shot, source)
+    return shot
 
 
 def make_directories(root: Path, frame: Frame) -> None:
@@ -145,13 +230,16 @@ def make_directories(root: Path, frame: Frame) -> None:
 def prepare_frame(root: Path, frame: Frame) -> None:
     (root / frame.record).unlink(missing_ok=True)
     (root / frame.command_record).unlink(missing_ok=True)
+    (root / frame.reads_record).unlink(missing_ok=True)
     (root / frame.png).unlink(missing_ok=True)
     (root / frame.time_record).unlink(missing_ok=True)
     (root / frame.pending).write_bytes(frame.text)
 
 
-def render_frame(root: Path, frame: Frame) -> float:
+def render_frame(root: Path, frame: Frame, steps: Steps) -> float:
     started = time.monotonic()
+    for call in frame.steps:
+        steps.make(call, frame.number)
     prepare_frame(root, frame)
     run_command(root, frame.command, frame.number)
     if not (root / frame.png).exists():
@@ -162,28 +250,38 @@ def render_frame(root: Path, frame: Frame) -> float:
 def record_frame(root: Path, frame: Frame, seconds: float) -> None:
     (root / frame.pending).replace(root / frame.record)
     (root / frame.command_record).write_bytes(frame.command.encode())
+    if frame.reads is not None:
+        (root / frame.reads_record).write_text(frame.reads)
     (root / frame.time_record).write_text(f"{seconds:.3f}")
 
 
 def render_in_parallel(
-    root: Path, frames: list[Frame], jobs: int, finished: Callable[[Frame, float], None]
+    root: Path,
+    frames: list[Frame],
+    jobs: int,
+    finished: Callable[[Frame, float], None],
+    steps: Steps,
 ) -> None:
     queue = iter(frames)
     running = {}
     failure = None
     with ThreadPoolExecutor(jobs) as pool:
-        while True:
-            while failure is None and len(running) < jobs and (frame := next(queue, None)):
-                running[pool.submit(render_frame, root, frame)] = frame
-            if not running:
-                break
-            done, _ = wait(running, return_when=FIRST_COMPLETED)
-            for future in sorted(done, key=lambda future: running[future].number):
-                frame = running.pop(future)
-                try:
-                    finished(frame, future.result())
-                except Exception as error:
-                    failure = failure or error
+        try:
+            while True:
+                while failure is None and len(running) < jobs and (frame := next(queue, None)):
+                    running[pool.submit(render_frame, root, frame, steps)] = frame
+                if not running:
+                    break
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for future in sorted(done, key=lambda future: running[future].number):
+                    frame = running.pop(future)
+                    try:
+                        finished(frame, future.result())
+                    except Exception as error:
+                        failure = failure or error
+        except BaseException:
+            steps.halt()
+            raise
     if failure:
         raise failure
 
@@ -196,10 +294,11 @@ def render_frames(
     progress: Progress,
     farm: "Farm | None",
 ) -> None:
+    steps = Steps(root)
     first = frames[0]
     rest = [frame for frame in stale if frame.number != first.number]
     if len(rest) < len(stale):
-        seconds = render_frame(root, first)
+        seconds = render_frame(root, first, steps)
         record_frame(root, first, seconds)
         progress.report(first.number, seconds)
     size = check_size(root / first.png)
@@ -219,9 +318,9 @@ def render_frames(
         if frame.number not in waiting:
             check(frame)
     if farm and rest:
-        farm.render(rest, jobs, finished)
+        farm.render(rest, jobs, finished, steps)
     else:
-        render_in_parallel(root, rest, jobs, finished)
+        render_in_parallel(root, rest, jobs, finished, steps)
 
 
 def render_one(root: Path, name: str, environ: Mapping[str, str], number: int, out: TextIO) -> Path:
@@ -231,7 +330,7 @@ def render_one(root: Path, name: str, environ: Mapping[str, str], number: int, o
     [frame] = shot.plan([number])
     make_directories(root, frame)
     out.flush()
-    seconds = render_frame(root, frame)
+    seconds = render_frame(root, frame, Steps(root))
     record_frame(root, frame, seconds)
     check_size(root / frame.png)
     print(f"{frame.png} ({seconds:.1f} s)", file=out)
@@ -250,6 +349,7 @@ def render(
     animation, renders, digits = shot.animation, shot.renders, shot.digits
     frames = shot.plan_all()
     make_directories(root, frames[0])
+    prune(root, name, {call.output for frame in frames for call in frame.steps})
 
     stale = [frame for frame in frames if not frame.is_current(root)]
     current = len(frames) - len(stale)
@@ -259,7 +359,7 @@ def render(
         flush=True,
     )
     if farm and any(frame.number != frames[0].number for frame in stale):
-        farm.open(root)
+        farm.open(root, bool(shot.project.steps))
     render_frames(root, frames, stale, jobs, Progress(len(frames), len(stale), jobs, out), farm)
 
     print(f"{name}: {len(frames)} frames, {len(stale)} rendered, {current} skipped", file=out)

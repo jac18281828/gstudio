@@ -2,19 +2,20 @@
 
 gstudio animates a render project. A shot template is the scene in a Jinja2 dialect whose values
 and conditions read the timeline; a channel file says how named values change over time. gstudio
-writes one plain frame file per frame, renders each with the command the project names, and joins
-the frames into an H.264 movie with ffmpeg. The project's assets stay untouched: the template
-reads them. RenderMan is the example throughout: the template is RIB, the frame file a RIB and the
-renderer [gman](https://github.com/jac18281828/gman).
+writes one plain frame file per frame, runs the steps the project names, such as posing a figure,
+renders each frame with the project's command and joins the frames into an H.264 movie with ffmpeg.
+The project's assets stay untouched: the template reads them. RenderMan is the example throughout:
+the template is RIB, the frame file a RIB and the renderer
+[gman](https://github.com/jac18281828/gman).
 
-The boundary: the project owns how one frame renders, gstudio owns when, in what order and what
-happens to the output. gstudio knows no renderer.
+The boundary: the project owns how a step runs and how one frame renders, gstudio owns when, in
+what order and what happens to the output. gstudio knows no renderer, pose or bone.
 
 ## Install
 
 gstudio needs `python3` 3.12 or later and `ffmpeg` and `ffprobe` on `PATH` with the `libx264`
-encoder. Jinja2 is the one Python dependency. The project's render command brings its own tools:
-gman, for a RenderMan project.
+encoder. Jinja2 is the one Python dependency. The project's render command and steps bring their
+own tools: gman, for a RenderMan project.
 
 ```sh
 uv tool install gstudio                    # the released version, from PyPI
@@ -28,12 +29,12 @@ two files:
 
 - the shot template, named by `gstudio.json`: the scene as the renderer reads it, `../../` paths
   included, plus the dialect below. A RenderMan template is RIB written as a
-  `shots/<shot>/shot.rib` is, with no `Display`.
+  `shots/<shot>/shot.rib` is, with no `Display` unless it names `${output}`.
 - `anim.json`, its channels: the frame rate, the length and the named values that move over time.
 
-Run `gstudio render <name>` from the project's root. It renders the template for each frame,
-writes the frame file, runs the project's command and joins the frames into a movie. The template
-holds no geometry: the geometry stays in the asset, which the template reads unchanged, so a
+Run `gstudio render <name>` from the project's root. It renders the template for each frame, runs
+the frame's [steps](#steps), writes the frame file, runs the project's command and joins the frames
+into a movie. The template holds no geometry: the geometry stays in the asset, which the template reads unchanged, so a
 conditional drops only what the template itself reads.
 
 ```sh
@@ -48,13 +49,15 @@ gstudio clean turntable                            # remove its frames; the next
 
 ## gstudio.json
 
-`gstudio.json` is a JSON object with exactly these keys; any other key is an error.
+`gstudio.json` is a JSON object with these keys; any other key is an error.
 
 | Key | Holds |
 |---|---|
 | `render` | required, a non-blank string: the command line that renders one frame |
 | `template` | required, a non-blank string: the template's file name in `anims/<name>/`, one path component with no `/`, never `.` or `..` |
 | `parameters` | optional, an object from a name matching `[A-Z][A-Z0-9_]*` to a string default |
+| `steps` | optional, a list of [steps](#steps) run in order before a frame renders |
+| `reads` | optional, a list of the files the template or the render command reads, see [what is read](#what-a-step-or-the-project-reads) |
 
 There is no default command and no built-in renderer. A project without `gstudio.json` cannot
 render. `gstudio clean` reads no `gstudio.json`.
@@ -83,6 +86,7 @@ placeholders expand before it runs:
 | `{frame}` | the frame's number in decimal, without padding |
 | `{name}` | the animation's name |
 | `{PARAM}` | each declared parameter |
+| `{step}` | each step's output path, by the step's name |
 
 The paths are relative to the project's root. The command's contract: exit 0 and leave a PNG at
 `{output}`.
@@ -99,9 +103,9 @@ The paths are relative to the project's root. The command's contract: exit 0 and
 
 A declared parameter takes its default from `gstudio.json`. An environment variable of the same
 name, set to any value including the empty string, replaces it. gstudio reads no undeclared
-environment variable. A declared parameter that `render` never names is an error. A project that
-wants an environment variable to steer its command declares it, as the example declares
-`RENDERER`.
+environment variable. A declared parameter that neither `render` nor a step names is an error. A
+project that wants an environment variable to steer its command declares it, as the example
+declares `RENDERER`.
 
 ### Errors
 
@@ -109,9 +113,108 @@ Every error is one line, `gstudio: <message>`, on stderr, with exit 1; a wrong c
 the usage and the reason and exits 2. A `gstudio.json` problem
 names the file and the key, placeholder or parameter at fault. A non-zero exit from the command
 stops the run, names the frame and the exit code, and leaves the frames already rendered; a missing
-PNG stops it naming the frame and the path. `render` checks the animation name, then
-`gstudio.json`, then `anims/<name>/`, then the template and `anim.json`, all before any command
-runs.
+PNG stops it naming the frame and the path. A step that fails stops the run in the same way:
+`frame 3: the pose step exited 2`, or `frame 3: the pose step wrote no <path>`. `render` checks the
+animation name, then `gstudio.json`, then `anims/<name>/`, then the template and `anim.json`, all
+before any command runs.
+
+## Steps
+
+A step is work done before a frame renders, such as posing a figure or fitting what it wears to
+the pose. The project defines the steps and an animation supplies the [keys](#keys) they read, so
+nobody says how often a step runs: a turntable around one pose poses once, a walk poses once per
+distinct pose and a held pose is reused for the whole hold.
+
+This project poses and then adjusts a figure, with a pose script that blends two poses:
+
+```json
+{
+  "template": "shot.ribt",
+  "parameters": {"RENDERER": "gmanraytracer"},
+  "reads": ["lights", "build/tex"],
+  "steps": [
+    {
+      "name": "pose",
+      "run": "python3 tools/pose.py assets/f3 poses/{POSE.from}.json poses/{POSE.to}.json {POSE.mix} {output}",
+      "reads": ["assets/f3", "tools/pose.py", "poses/{POSE.from}.json", "poses/{POSE.to}.json"]
+    },
+    {"name": "adjust", "run": "python3 tools/adjust.py {pose} {output}", "reads": ["tools/adjust.py"]}
+  ],
+  "render": "gman -r {RENDERER} {input}"
+}
+```
+
+Its walk, with six poses a fifth of a second apart, in `anims/walk/anim.json`:
+
+```json
+{"fps": 20, "seconds": 1.2, "channels": {
+  "POSE": {"keys": {"0": "walk_a", "0.2": "walk_b", "0.4": "walk_c",
+                    "0.6": "walk_d", "0.8": "walk_e", "1": "walk_f", "1.2": "walk_a"}}}}
+```
+
+and its template, which writes its own `Display` line, since `render` runs gman on the frame file,
+and reads what `adjust` made:
+
+```
+Display "${output}" "file" "rgba"
+...
+ReadArchive "../../${adjust}/f3.rib"
+```
+
+A step has a `name`, a `run` command and optionally `reads`; any other key is an error. A name
+matches `[a-z][a-z0-9_]*`, is unique and is not a name the dialect already uses, `input`,
+`output`, `frame` or `name`.
+
+`run` follows the grammar of `render`: it runs through `/bin/sh -c` from the project's root, every
+value is shell-quoted and `{{` and `}}` are literal braces. It must name `{output}`, and may name:
+
+| Placeholder | Value |
+|---|---|
+| `{output}` | where the step leaves its result, a file or a directory |
+| `{frame}`, `{name}` | the frame's number and the animation's name |
+| `{PARAM}` | each declared parameter |
+| `{CHANNEL}` | a number channel's value, written as the template writes a number |
+| `{CHANNEL.from}`, `{CHANNEL.to}`, `{CHANNEL.mix}` | a channel of names: the two keys around the frame and the way from one to the other |
+| `{step}` | an earlier step's output path, by its name |
+
+A step that names a channel the animation lacks, a number channel as `{X.from}`, a channel of
+names as `{X}` or a name that is both a channel and a parameter is an error. So is a step whose
+output no later step, template or `render` reads.
+
+### What a step or the project reads
+
+gstudio does not watch a step run: a step reads what its `reads` declares. An entry is a path
+relative to the project's root, a file or a directory, with the placeholders of `run` except
+`{output}` and an earlier step, whose output is already part of the step's name. A directory stands
+for every file beneath it that travels to a worker: hidden files, `__pycache__`, `renders/`,
+`build/frames/`, `build/steps/` and links to directories are left out. A path outside the project,
+or one that matches no file, is an error. There are no globs.
+
+The top-level `reads` names the files the template or the render command reads, assets and lights
+among them. It takes the declared parameters only. When any of those files changes, every frame of
+the project renders again. A change to a file nothing declares is not detected: run
+`gstudio clean <name>` after one, or declare it.
+
+### When a step runs
+
+A step's output is `build/steps/<animation>/<step>/<16 hex digits>`. The digits hash the expanded
+command and the path and content of each file the step reads, so a changed pose, script or
+parameter names a new output, and a frame that reads it renders again. A step runs only for a frame
+about to render and only when its output is missing: a frame that is up to date runs none, and
+`render --frame N` renders its frame always and its steps only when their outputs are missing.
+
+Frames rendering at once that need the same output run its step once, and the others wait. A step
+sees only its own frame, never the previous frame's output, so frames render in any order and on
+any machine; simulation over time is therefore out of reach.
+
+`{output}` is a temporary path beside the final one, whose parent exists. When the command exits 0
+and the path exists, gstudio renames it to the final path, so nothing reads an unfinished output,
+whatever stopped the command. A script therefore cannot record its own output path: write what the
+output reads relative to itself.
+
+A full render first removes everything under `build/steps/<animation>/` that none of its frames
+names. Two animations that share a pose each build it, so pruning or cleaning one never takes from
+the other.
 
 ## The dialect
 
@@ -150,7 +253,9 @@ AttributeEnd
 | `fps` | the channel file's frame rate |
 | `frames` | N, the frame count |
 | `seconds` | the channel file's length |
-| each channel | its value at this frame |
+| each number channel | its value at this frame |
+| each step | its output path, relative to the project's root |
+| `output` | the frame's PNG path, relative to the project's root |
 | `lerp(a, b, u)` | `a + (b − a) · u` |
 | `clamp(x, lo, hi)` | `x` bounded to `lo` and `hi` |
 | `smoothstep(e0, e1, x)` | the cubic Hermite step: 0 at or below `e0`, 1 at or above `e1` |
@@ -178,7 +283,7 @@ line.
 ```
 
 `description` and `channels` are optional, since a template may compute every value from `time`;
-any other key, at either level, is an error. `fps` is a positive integer and `seconds` a positive
+any other key, at either level, is an error. A channel is `{"from", "to"}` or `{"keys"}`. `fps` is a positive integer and `seconds` a positive
 finite number; `fps × seconds` must be a whole number N, the frame count, computed exactly from
 the JSON decimal, so 30 × 0.1 is 3.
 
@@ -186,10 +291,31 @@ Frame k, for k from 1 to N, takes a channel's `from + (to − from) · (k − 1)
 `from` and the last frame stops one step short of `to`, so a turn from 0 to 360 loops without
 repeating a frame. A move that must land on `to` adds one frame's time to `seconds`.
 
-A channel name must be a Python identifier, must not be a name in the table above or a Jinja2
-global (`range`, `dict`, `namespace`, `cycler`, `joiner`, `lipsum`), and must be read by the
-template. A channel the template never names is an error, and so is an undefined name, both before
-any frame renders.
+A channel name must be a Python identifier, must not be a name in the table above, a step's name
+or a Jinja2 global (`range`, `dict`, `namespace`, `cycler`, `joiner`, `lipsum`), and must be read
+by the template or a step. In a project with steps it is not `name` either. A channel nothing reads
+is an error, and so is an undefined name, both before any frame renders.
+
+### Keys
+
+A channel with `keys` moves from key to key, so an animation can go from pose to pose:
+
+```json
+"POSE": {"keys": {"0": "walk_a", "0.2": "walk_b"}, "hold": false}
+```
+
+`keys` is an object with at least one entry. Each name is a time in seconds, a plain decimal number
+written as a string, from 0 to `seconds`; `"1"` and `"1.0"` are one time, and a time given twice is
+an error. Entries come in any order. A channel's values are all numbers or all non-blank strings.
+
+Frame k is at time (k − 1) / `fps`. Before the first key the channel holds the first value, after
+the last the last, and between two keys it moves linearly in time from one to the next. With
+`"hold": true`, false by default, it keeps the earlier key's value until the next.
+
+A channel of numbers is one number, read like any other channel. A channel of names is read by
+steps only, as `{POSE.from}`, `{POSE.to}` and `{POSE.mix}`, the fraction of the way from one to the
+other. When the mix is 0 or both keys name the same value, `to` equals `from` and the mix is 0, so
+a pose reached exactly, held or repeated is always the same command.
 
 ## Output
 
@@ -200,12 +326,14 @@ For animation `<name>`, frame k of N:
 | `build/frames/<name>_f<k>.pending.rib` | the frame file while its command runs: the rendered template and nothing else |
 | `build/frames/<name>_f<k>.rib` | the record: the frame file of a frame whose command succeeded |
 | `build/frames/<name>_f<k>.cmd` | the command record: that frame's expanded command line |
-| `build/frames/<name>_f<k>.time` | the seconds that frame took, for `summary`'s guess |
+| `build/frames/<name>_f<k>.reads` | the record of the files in `reads`, for a project that declares them |
+| `build/frames/<name>_f<k>.time` | the seconds that frame took, steps included, for `summary`'s guess |
+| `build/steps/<name>/<step>/<16 hex>` | a step's output |
 | `renders/<name>/frames/<name>_f<k>.png` | the command's render |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
-The frame file has no `Display` line and no header of any kind: the project's command adds what its
-renderer needs. It keeps its `.rib` suffix whatever the renderer. Frames number from 1,
+gstudio adds no `Display` line and no header of any kind to the frame file: the template writes
+one with `${output}`, or the project's command adds what its renderer needs. It keeps its `.rib` suffix whatever the renderer. Frames number from 1,
 zero-padded to four digits or to the width of N if wider. Each frame is composited over opaque
 black honouring straight alpha, and the frame size must be even. The movie takes the next free
 version, counting from 001 across every extension; a movie is never overwritten.
@@ -251,7 +379,8 @@ gstudio render -j 1 --farm turntable    # here
   worker and restart it.
 - **Files.** The worker copies the project to its cache, `~/Library/Caches/gstudio/` on macOS and
   `~/.cache/gstudio/` on Linux, and later fetches only what changed. It gets everything but hidden
-  files, `renders/`, `build/frames/`, `__pycache__` and symbolic links to directories. The copy
+  files, `renders/`, `build/frames/`, `build/steps/`, `__pycache__` and symbolic links to
+  directories. The copy
   stays until `gstudio worker clean`, run on the worker, empties the cache. The cache is gstudio's
   own: keep nothing there. The clean leaves a copy that a running render is using, the key and
   whatever a link in the cache points to. `gstudio farm clean`, run in the project on the machine
@@ -261,22 +390,26 @@ gstudio render -j 1 --farm turntable    # here
   `clean` is `clean.local`.
 - **Project name.** The project directory's name holds only `a-z`, `A-Z`, `0-9`, `_`, `-` and `.`,
   and does not start with `.`.
-- **Tools.** The worker needs what the render command runs, at the same version: `make` and gman
-  1.4.0 or later for f3. gstudio does not check the version.
+- **Steps.** A worker runs the steps of the frames it renders, once per output across its slots,
+  and starts each render with none. Each machine builds its own, since sending a posed figure costs
+  more than posing it. A render with steps refuses a worker too old to run them.
+- **Tools.** The worker needs what the render command and the steps run, at the same version:
+  `make` and gman 1.4.0 or later for f3. gstudio does not check the version.
 - **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.
-  A worker whose command fails stops, and its frame renders elsewhere. One worker process per
-  machine serves a project; use `-j` for more frames.
+  A worker whose step or render command fails stops, and its frame renders elsewhere. One worker
+  process per machine serves a project; use `-j` for more frames.
 
 ## One frame
 
 `gstudio render <name> --frame N` renders only frame N, to the PNG a full render would write, and
-makes no movie. It renders even an up-to-date frame, so a preview shows changed assets and lights,
-and prints `<png> (<seconds> s)`. The other frames keep the old asset, so run `gstudio clean <name>`
-before the next full render.
+makes no movie. It renders even an up-to-date frame, so a preview shows a changed file, and runs
+the steps whose outputs are missing. It prints `<png> (<seconds> s)`. A full render renders the
+other frames again when the file is declared in `reads`; otherwise they keep the old one, so run
+`gstudio clean <name>` before the next full render.
 
 ## Summary
 
-`gstudio summary <name>` renders and writes nothing:
+`gstudio summary <name>` renders, runs no step and writes nothing:
 
 ```
 turntable: 120 frames, 24 fps, 5 s
@@ -290,22 +423,25 @@ seconds, the size from their PNGs.
 
 ## When a frame is skipped
 
-A full render skips a frame when all three hold: its PNG exists; its record is byte for byte the
-frame file just generated; and its command record equals the expanded command line. The records
-exist only for a frame whose command exited 0 and left its PNG: rendering a frame removes its
-record, command record and PNG first, so a frame whose render failed or was interrupted renders
+A full render skips a frame when its PNG exists, its record is byte for byte the frame file just
+generated, its command record equals the expanded command line and, in a project with `reads`, its
+record of the files read matches them. The records exist only for a frame whose command exited 0
+and left its PNG: rendering a frame removes its records and PNG first, so a frame whose render failed or was interrupted renders
 again on the next run. Changing the template, a channel, the frame count, the command or a parameter
 re-renders every frame whose frame file or expanded command it changes. A record left by an older
-gstudio has no command record, so its frame renders once more.
+gstudio has no command record, so its frame renders once more. A step's output path is in every
+frame file or command line that reads it, so a new output renders its frames again.
 
-A change to a file the template reads, an asset or a light, is not detected. Run
-`gstudio clean <name>` after one.
+A change to a file the template or the render command reads, an asset or a light, renders every
+frame again once the file is declared in `reads`. A step detects a change to the files in its own
+`reads`. A change to an undeclared file is not detected: run `gstudio clean <name>` after one.
 
 ## Clean
 
-`gstudio clean <name>` removes the files that `render` wrote per frame: the records, the command
-records, times and pending frame files in `build/frames/`, the PNGs in `renders/<name>/frames/` at
-any digit width and the partial movie an interrupted encode leaves. It removes
+`gstudio clean <name>` removes what `render` wrote for the animation: the records, the command
+records, records of files read, times and pending frame files in `build/frames/`, the PNGs in
+`renders/<name>/frames/` at any digit width, the step outputs in `build/steps/<name>/` and the
+partial movie an interrupted encode leaves. It follows no symbolic link there and removes
 `renders/<name>/frames/` once that is empty. Movies stay, and so do the files of every other
 animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor
 `gstudio.json`, so it also cleans up after a deleted animation.

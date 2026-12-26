@@ -145,3 +145,120 @@ class ProjectCase(unittest.TestCase):
 
     def frame_numbers(self, calls):
         return [int(call["argv"][1].rsplit("_f", 1)[1][:-4]) for call in calls]
+
+
+STEP = """#!{python}
+import json
+import os
+import signal
+import sys
+import time
+
+here = os.path.dirname(os.path.abspath(__file__))
+step, *arguments, output = sys.argv[1:]
+with open(os.path.join(here, "step.json")) as f:
+    config = json.load(f).get(step, {{}})
+with open(os.path.join(here, "steps.log"), "a") as f:
+    entry = {{"step": step, "argv": arguments, "output": output, "cwd": os.getcwd()}}
+    f.write(json.dumps(entry) + "\\n")
+mode = config.get("mode")
+if config.get("only", arguments[0] if arguments else None) not in arguments[:1]:
+    mode = None
+time.sleep(config.get("sleep", 0))
+if mode == "silent":
+    sys.exit(0)
+inputs = {{}}
+for argument in arguments:
+    if os.path.isfile(argument):
+        with open(argument) as f:
+            inputs[argument] = f.read()
+text = json.dumps({{"argv": arguments, "inputs": inputs}})
+if config.get("directory"):
+    os.mkdir(output)
+    output = os.path.join(output, "made.json")
+with open(output, "w") as f:
+    f.write(text[: len(text) // 2])
+    f.flush()
+    time.sleep(config.get("linger", 0))
+    if mode == "kill":
+        os.kill(os.getpid(), signal.SIGKILL)
+    if mode == "fail":
+        sys.exit(2)
+    f.write(text[len(text) // 2 :])
+"""
+
+POSES = ("walk_a", "walk_b", "walk_c", "walk_d", "walk_e", "walk_f")
+
+WALK_KEYS = {
+    "0": "walk_a",
+    "0.2": "walk_b",
+    "0.4": "walk_c",
+    "0.6": "walk_d",
+    "0.8": "walk_e",
+    "1": "walk_f",
+    "1.2": "walk_a",
+}
+
+WALK_TEMPLATE = """Format 100 100 1
+Display "${output}" "file" "rgba"
+ReadArchive "../../${pose}"
+"""
+
+
+class StepCase(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.step_stub = self.tools / "step"
+        self.step_stub.write_text(STEP.format(python=sys.executable))
+        self.step_stub.chmod(self.step_stub.stat().st_mode | stat.S_IXUSR)
+        self.configure_steps()
+
+    def configure_steps(self, **steps):
+        (self.tools / "step.json").write_text(json.dumps(steps))
+
+    def step_run(self, name, arguments=""):
+        return f"{shlex.quote(str(self.step_stub))} {name} {arguments} {{output}}"
+
+    @property
+    def pose_step(self):
+        return {
+            "name": "pose",
+            "run": self.step_run("pose", "{POSE.from} {POSE.to} {POSE.mix}"),
+            "reads": ["poses/{POSE.from}.json", "poses/{POSE.to}.json"],
+        }
+
+    def step_project(self, *steps, **changes):
+        config = {"render": self.command, "template": "shot.ribt", "steps": list(steps)}
+        config.update(changes)
+        self.write_config(config)
+
+    def write_poses(self, *names, text="{}"):
+        (self.root / "poses").mkdir(exist_ok=True)
+        for name in names or POSES:
+            (self.root / "poses" / f"{name}.json").write_text(text)
+
+    def write_walk(self, name="walk", template=WALK_TEMPLATE, keys=WALK_KEYS, **channel):
+        anim = {"fps": 20, "seconds": 1.2, "channels": {"POSE": {"keys": keys, **channel}}}
+        self.write_anim(name, template=template, anim=anim)
+
+    def walk(self, **channel):
+        self.write_poses()
+        self.step_project(self.pose_step)
+        self.write_walk(**channel)
+
+    def step_calls(self, step=None):
+        log = self.tools / "steps.log"
+        lines = log.read_text().splitlines() if log.exists() else []
+        calls = [json.loads(line) for line in lines]
+        return [call for call in calls if step in (None, call["step"])]
+
+    def read_by(self, frame, name="walk"):
+        record = (self.root / f"build/frames/{name}_f{frame:04d}.rib").read_text()
+        path = record.split('ReadArchive "../../')[1].split('"')[0]
+        return path, json.loads((self.root / path).read_text())
+
+    def outputs(self, name="walk"):
+        home = self.root / "build/steps" / name
+        return sorted(
+            path.relative_to(self.root).as_posix() for path in home.glob("*/*") if home.is_dir()
+        )

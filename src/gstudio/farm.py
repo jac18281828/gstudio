@@ -3,7 +3,8 @@
 usage: with Farm(environ, out) as farm: render(root, name, environ, out, jobs, farm)
 
 Local threads and one thread per worker slot take frames from the same queue. Only the main thread
-records a frame. A frame whose worker is lost or fails goes back to the front of the queue.
+records a frame. A frame whose worker is lost or fails goes back to the front of the queue. A render
+with steps refuses a worker that cannot run them.
 """
 
 import hashlib
@@ -20,6 +21,7 @@ from typing import NoReturn, TextIO
 from gstudio.bundle import CACHE_NAME, manifest
 from gstudio.errors import GstudioError
 from gstudio.render import Frame, prepare_frame, render_frame
+from gstudio.steps import Steps
 from gstudio.wire import (
     BEAT,
     PATIENCE,
@@ -101,6 +103,7 @@ class Farm:
         self.port = 0
         self.strangers = threading.BoundedSemaphore(STRANGERS)
         self.listener: socket.socket | None = None
+        self.needs_steps = False
 
     def __enter__(self) -> "Farm":
         return self
@@ -120,8 +123,9 @@ class Farm:
         except OSError:
             pass
 
-    def open(self, root: Path) -> None:
+    def open(self, root: Path, needs_steps: bool = False) -> None:
         self.root = root.resolve()
+        self.needs_steps = needs_steps
         if not CACHE_NAME.fullmatch("{name}-{id}".format(**self.identity())):
             raise GstudioError(
                 f'the farm needs a project directory named with a-z, A-Z, 0-9, "_", "-" and ".", '
@@ -178,6 +182,10 @@ class Farm:
                     self.say(f"{host} left: {error}")
 
     def attend(self, channel: Channel, host: str) -> None:
+        if self.needs_steps and not channel.peer.get("steps"):
+            channel.send({"refused": "renders with steps: install a newer gstudio here"})
+            self.say(f"refused {host}: it runs an older gstudio, which runs no steps")
+            return
         if channel.peer.get("sync"):
             self.welcome(channel)
         channel.receive(PATIENCE)
@@ -247,6 +255,7 @@ class Farm:
                 "input": frame.pending.as_posix(),
                 "output": frame.png.as_posix(),
                 "text": frame.text.decode(),
+                "steps": [call.message() for call in frame.steps],
             },
         )
         while "beat" in (message := channel.receive()):
@@ -262,20 +271,24 @@ class Farm:
         partial.replace(self.root / frame.png)
         return float(seconds)
 
-    def render_here(self) -> None:
+    def render_here(self, steps: Steps) -> None:
         while frame := self.work.take():
             try:
-                outcome = render_frame(self.root, frame)
+                outcome = render_frame(self.root, frame, steps)
             except Exception as error:
                 outcome = error
             self.work.results.put((frame, outcome))
 
     def render(
-        self, frames: list[Frame], jobs: int, finished: Callable[[Frame, float], None]
+        self,
+        frames: list[Frame],
+        jobs: int,
+        finished: Callable[[Frame, float], None],
+        steps: Steps,
     ) -> None:
         work = self.work
         work.load(frames)
-        threads = [threading.Thread(target=self.render_here) for _ in range(jobs)]
+        threads = [threading.Thread(target=self.render_here, args=(steps,)) for _ in range(jobs)]
         for thread in threads:
             thread.start()
         failure = None
@@ -293,6 +306,9 @@ class Farm:
                     failure = failure or error
                     work.stop()
                 work.settle()
+        except BaseException:
+            steps.halt()
+            raise
         finally:
             work.stop()
             for thread in threads:

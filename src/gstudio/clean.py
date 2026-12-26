@@ -1,4 +1,4 @@
-"""Clean an animation: remove the frames, the frame records and an interrupted encode's movie."""
+"""Clean an animation: remove its frames, records, step outputs and a partial movie."""
 
 import re
 from collections.abc import Callable
@@ -7,6 +7,7 @@ from typing import TextIO
 
 from gstudio.errors import GstudioError
 from gstudio.render import check_name
+from gstudio.steps import count_files, discard, outputs_of
 
 
 def stale_files(directory: Path, pattern: re.Pattern[str]) -> list[Path]:
@@ -40,7 +41,7 @@ def clean(root: Path, name: str, out: TextIO) -> None:
     targets = [
         (
             Path("build") / "frames",
-            re.compile(rf"{stem}_f[0-9]+(\.pending\.rib|\.rib|\.cmd|\.time)"),
+            re.compile(rf"{stem}_f[0-9]+(\.pending\.rib|\.rib|\.cmd|\.reads|\.time)"),
         ),
         (renders / "frames", re.compile(rf"{stem}_f[0-9]+\.png")),
         (renders, re.compile(rf"\.{stem}_v[0-9]+\.partial\.mp4")),
@@ -51,4 +52,7 @@ def clean(root: Path, name: str, out: TextIO) -> None:
             remove(root, directory / entry.name, Path.unlink)
             removed += 1
     remove_if_empty(root, renders / "frames")
+    if outputs := outputs_of(root, name):
+        removed += count_files(root / outputs)
+        remove(root, outputs, discard)
     print(f"{name}: removed {removed} files", file=out)
