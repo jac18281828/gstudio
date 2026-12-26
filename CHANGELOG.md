@@ -1,3 +1,10 @@
+# 0.2.0 (2026-12-26)
+
+* `gstudio render --farm NAME` shares the frames with other machines on the network; on each, run `gstudio worker HOST`, HOST being the one that renders. The worker opens no port, copies the project once and then fetches only what changed. Every message is signed with a key you enter once per worker; nothing is encrypted
+* a lost, frozen or failing worker's frame renders on another machine
+* `gstudio worker clean` removes the project copies a worker keeps
+* `gstudio` alone lists the project's animations, each as the command that renders it, with its length or why it cannot render. It exits 0, where it used to exit 2
+
 # 0.1.1 (2026-12-26)
 
 * from this version on, each version has a GitHub release, with its changelog, the wheel and the source archive
