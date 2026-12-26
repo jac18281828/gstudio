@@ -25,6 +25,7 @@ from gstudio.errors import GstudioError
 from gstudio.farm import Farm
 from gstudio.render import render
 from gstudio.wire import WORKER, open_channel
+from gstudio.worker import alone, cache_directory
 
 FRAMES = 8
 KEY = "0123456789abcdef01234567"
@@ -349,6 +350,47 @@ class FarmFailureTest(FarmCase):
         self.assertEqual(saved.read_text(), KEY + "\n")
         self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.finish(process)[0], 0)
+
+
+class CleanCacheTest(FarmCase):
+    def setUp(self):
+        super().setUp()
+        self.environ = {"HOME": str(self.there)}
+        self.cache = cache_directory(self.environ)
+
+    def copy(self, name):
+        path = self.cache / name
+        (path / "build").mkdir(parents=True)
+        (path / "build/a.tex").write_bytes(b"x" * 2_000_000)
+        return path
+
+    def clean(self):
+        return self.finish(self.start(self.there, "worker", "clean"))
+
+    def test_it_removes_every_copy_and_nothing_else(self):
+        copies = [self.copy("f3-0123abcd"), self.copy("my.shot-89abcdef")]
+        kept = [self.copy("notes"), self.cache / "file-0123abcd", self.cache / "link-0123abcd"]
+        kept[1].write_text("x")
+        kept[2].symlink_to(self.root)
+        code, output = self.clean()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output, "".join(f"removed {path} (2 MB)\n" for path in copies))
+        self.assertEqual([path.exists() for path in copies + kept], [False] * 2 + [True] * 3)
+        self.assertTrue(self.root.is_dir())
+        self.assertTrue((self.there / ".config/gstudio/farm.key").is_file())
+
+    def test_a_copy_in_use_stays_and_the_others_go(self):
+        used, idle = self.copy("a-0123abcd"), self.copy("b-0123abcd")
+        with alone(self.cache, used.name):
+            code, output = self.clean()
+        self.assertEqual(code, 1)
+        self.assertIn("another worker here is using a-0123abcd", output)
+        self.assertEqual((used.exists(), idle.exists()), (True, False))
+
+    def test_an_empty_cache_is_no_error(self):
+        code, output = self.clean()
+        self.assertEqual((code, output), (0, f"nothing to remove in {self.cache}\n"))
+        self.assertFalse(self.cache.exists())
 
 
 class BundleTest(unittest.TestCase):

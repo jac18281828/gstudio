@@ -1,7 +1,8 @@
 """Animate a render project: render a shot template once per frame and join the frames.
 
 usage: gstudio render [-j 1-4] [--farm] NAME | gstudio render --frame N NAME |
-       gstudio summary|clean NAME | gstudio worker [-j 1-4] HOST
+       gstudio summary|clean NAME | gstudio worker [-j 1-4] HOST |
+       gstudio worker clean
 
 A render project, RenderMan for one, keeps the files its renderer reads and a shot template per
 animation. Run gstudio from the project's root, which holds gstudio.json and anims/NAME/ with two
@@ -67,7 +68,8 @@ up to date, and makes no movie. It prints the PNG with its seconds. After a chan
 the other frames are still old: run gstudio clean NAME before the next full render.
 
 render --farm shares the frames with every Mac running gstudio worker HOST, HOST being this one: see
-gstudio.farm and gstudio.worker.
+gstudio.farm and gstudio.worker. gstudio worker clean, on the worker's machine, removes the project
+copies it keeps.
 
 gstudio summary NAME renders nothing and writes nothing. It prints the frame count, rate and length,
 the frames up to date and to render, and a guess at the render time and the size of all the frames.

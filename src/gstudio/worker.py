@@ -1,6 +1,6 @@
 """Render frames for another Mac's gstudio render --farm.
 
-usage: work(host, jobs, environ, out)
+usage: work(host, jobs, environ, out), clean_cache(environ, out)
 
 The worker dials out and opens no port. It keeps a copy of each project it renders for in its cache
 directory and stops when a render command fails. SIGHUP and SIGTERM stop it as Ctrl-C does, and
@@ -42,7 +42,7 @@ from gstudio.wire import (
 )
 
 RETRY = 2.0
-CACHE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+CACHE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*-[0-9a-f]{8}")
 
 
 def cache_directory(environ: Mapping[str, str]) -> Path:
@@ -52,6 +52,40 @@ def cache_directory(environ: Mapping[str, str]) -> Path:
 
 def full_name(host: str) -> str:
     return host if "." in host or host == "localhost" else f"{host}.local"
+
+
+@contextmanager
+def alone(cache: Path, name: str) -> Iterator[None]:
+    cache.mkdir(parents=True, exist_ok=True)
+    with open(cache / f".{name}.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise GstudioError(f"another worker here is using {name}") from error
+        yield
+
+
+def clean_cache(environ: Mapping[str, str], out: TextIO) -> None:
+    cache = cache_directory(environ)
+    copies = [
+        path
+        for path in (sorted(cache.iterdir()) if cache.is_dir() else [])
+        if CACHE_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
+    ]
+    busy = None
+    for path in copies:
+        try:
+            with alone(cache, path.name):
+                size = sum(file.lstat().st_size for file in path.rglob("*") if not file.is_dir())
+                shutil.rmtree(path)
+        except GstudioError as error:
+            busy = busy or error
+        else:
+            print(f"removed {path} ({size / 1e6:.0f} MB)", file=out)
+    if busy:
+        raise busy
+    if not copies:
+        print(f"nothing to remove in {cache}", file=out)
 
 
 class Absent(Lost):
@@ -123,23 +157,13 @@ class Worker:
             self.saved = True
         return channel
 
-    @contextmanager
-    def alone(self, name: str) -> Iterator[None]:
-        self.cache.mkdir(parents=True, exist_ok=True)
-        with open(self.cache / f".{name}.lock", "w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise GstudioError(f"another worker here is using {name}") from error
-            yield
-
     def session(self) -> None:
         with self.dial(sync=True) as channel:
             welcome = self.answer(channel, PATIENCE)
             name = f"{welcome['name']}-{welcome['id']}"
             if not CACHE_NAME.fullmatch(name):
                 raise GstudioError(f'"{name}" is not a project name')
-            with self.alone(name):
+            with alone(self.cache, name):
                 root = self.cache / name
                 self.sync(channel, root, welcome)
                 self.serve_all(channel, root)

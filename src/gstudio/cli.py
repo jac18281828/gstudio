@@ -12,11 +12,11 @@ from gstudio.farm import Farm
 from gstudio.listing import listing
 from gstudio.render import DEFAULT_JOBS, MAX_JOBS, render, render_one
 from gstudio.summary import summary
-from gstudio.worker import work
+from gstudio.worker import clean_cache, work
 
 USAGE = (
     f"usage: gstudio render [-j 1-{MAX_JOBS}] [--farm] NAME | gstudio render --frame N NAME | "
-    f"gstudio summary|clean NAME | gstudio worker [-j 1-{MAX_JOBS}] HOST"
+    f"gstudio summary|clean NAME | gstudio worker [-j 1-{MAX_JOBS}] HOST | gstudio worker clean"
 )
 JOB_COUNTS = tuple(str(jobs) for jobs in range(1, MAX_JOBS + 1))
 FRAME_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
             clean(Path(), request.name, sys.stdout)
         elif request.command == "summary":
             summary(Path(), request.name, os.environ, sys.stdout)
+        elif request.command == "worker" and request.name == "clean":
+            clean_cache(os.environ, sys.stdout)
         elif request.command == "worker":
             work(request.name, request.jobs, os.environ, sys.stdout)
         elif request.frame is not None:

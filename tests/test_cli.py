@@ -36,7 +36,7 @@ class CommandLineTest(ProjectCase):
                     done.stderr,
                     "usage: gstudio render [-j 1-4] [--farm] NAME | "
                     "gstudio render --frame N NAME | gstudio summary|clean NAME | "
-                    "gstudio worker [-j 1-4] HOST\n",
+                    "gstudio worker [-j 1-4] HOST | gstudio worker clean\n",
                 )
                 self.assertEqual(done.stdout, "")
 

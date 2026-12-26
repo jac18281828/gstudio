@@ -249,7 +249,9 @@ gstudio render -j 1 --farm turntable    # here
   worker and restart it.
 - **Files.** The worker copies the project to its cache, `~/Library/Caches/gstudio/` on macOS and
   `~/.cache/gstudio/` on Linux, and later fetches only what changed. It gets everything but hidden
-  files, `renders/`, `build/frames/`, `__pycache__` and symbolic links to directories.
+  files, `renders/`, `build/frames/`, `__pycache__` and symbolic links to directories. The copy
+  stays until `gstudio worker clean`, run on the worker, removes every project's; it keeps the key
+  and leaves a copy that a running render is using. A host really named `clean` is `clean.local`.
 - **Tools.** The worker needs what the render command runs, at the same version: `make` and gman
   1.4.0 or later for f3. gstudio does not check the version.
 - **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.
