@@ -1,6 +1,7 @@
 """The gstudio command line.
 
-usage: main(argv) returns the exit status
+usage: main(argv) returns the exit status, or raises SystemExit for --help, --version and a wrong
+command line
 
 Each command is one block in build_parser: its help, its arguments and the function that runs it.
 argparse supplies --help, the usage and the errors.
@@ -71,6 +72,10 @@ def run_bare(args: argparse.Namespace) -> None:
     listing(Path(), os.environ, sys.stdout)
 
 
+def add_name(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("name", metavar="NAME", help="the animation, a directory in anims/")
+
+
 def add_jobs(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-j",
@@ -98,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
         return added
 
     added = command("render", run_render, "render an animation's frames and join them in a movie")
-    added.add_argument("name", metavar="NAME", help="the animation, a directory in anims/")
+    add_name(added)
     add_jobs(added)
     added.add_argument("--farm", action="store_true", help="share the frames with gstudio workers")
     added.add_argument(
@@ -106,10 +111,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     added = command("summary", run_summary, "show what is left to render, with a time and a size")
-    added.add_argument("name", metavar="NAME", help="the animation, a directory in anims/")
+    add_name(added)
 
     added = command("clean", run_clean, "remove an animation's frames and keep its movies")
-    added.add_argument("name", metavar="NAME", help="the animation, a directory in anims/")
+    add_name(added)
 
     added = command("worker", run_worker, "render frames for another machine's render --farm")
     added.add_argument(

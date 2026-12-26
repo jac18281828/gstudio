@@ -132,7 +132,7 @@ class ProjectCase(unittest.TestCase):
         return subprocess.run(
             [sys.executable, "-I", "-c", "import sys, gstudio; sys.exit(gstudio.main())", *args],
             cwd=self.root,
-            env={**base, **env},
+            env={**base, "HOME": str(self.tools), **env},
             capture_output=True,
             text=True,
         )

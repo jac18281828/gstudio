@@ -396,13 +396,15 @@ class CleanCacheTest(FarmCase):
         self.assertEqual((used.exists(), idle.exists()), (True, False))
 
     def test_a_copy_it_cannot_remove_stays_and_the_others_go(self):
-        stuck, idle = self.copy("a-0123abcd"), self.copy("b-0123abcd")
-        (stuck / "build").chmod(0o500)
-        self.addCleanup((stuck / "build").chmod, 0o700)
+        stuck, idle = [self.copy("a-0123abcd"), self.copy("c-0123abcd")], self.copy("b-0123abcd")
+        for path in stuck:
+            (path / "build").chmod(0o500)
+            self.addCleanup((path / "build").chmod, 0o700)
         code, output = self.clean()
         self.assertEqual(code, 1)
-        self.assertRegex(output, "(?m)^gstudio: .*Permission denied")
-        self.assertEqual((stuck.exists(), idle.exists()), (True, False))
+        denied = ".*Permission denied.*"
+        self.assertRegex(output, f"(?m)^gstudio: a-0123abcd: {denied}; c-0123abcd: {denied}$")
+        self.assertEqual([path.exists() for path in (*stuck, idle)], [True, True, False])
 
     def test_a_lock_that_is_a_link_leaves_its_target_alone(self):
         self.copy("a-0123abcd")

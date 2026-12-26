@@ -12,6 +12,7 @@ class ListingTest(ProjectCase):
     def lines(self):
         before = sorted(self.root.rglob("*"))
         done = self.run_gstudio()
+        self.assertRegex(done.stdout, r"(?m)^commands:\n(.*\n)* +render +render an animation")
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual(sorted(self.root.rglob("*")), before)
         self.assertTrue(done.stdout.startswith("usage: gstudio "))
@@ -72,6 +73,7 @@ class ListingTest(ProjectCase):
         anims.chmod(0)
         self.addCleanup(anims.chmod, 0o755)
         done = self.run_gstudio()
+        self.assertRegex(done.stdout, r"(?m)^commands:\n(.*\n)* +render +render an animation")
         self.assertEqual(done.returncode, 1)
         self.assertRegex(done.stderr, r"^gstudio: .*Permission denied.*\n$")
 

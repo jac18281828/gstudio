@@ -94,8 +94,10 @@ def clean_cache(environ: Mapping[str, str], out: TextIO) -> None:
                 size = remove_copy(cache, path.name)
             else:
                 size = remove(path)
-        except (GstudioError, OSError) as error:
+        except GstudioError as error:
             kept.append(str(error))
+        except OSError as error:
+            kept.append(f"{path.name}: {error}")
         else:
             print(f"removed {path} ({size / 1e6:.0f} MB)", file=out)
     if kept:

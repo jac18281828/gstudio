@@ -105,7 +105,8 @@ wants an environment variable to steer its command declares it, as the example d
 
 ### Errors
 
-Every error is one line, `gstudio: <message>`, on stderr, with exit 1. A `gstudio.json` problem
+Every error is one line, `gstudio: <message>`, on stderr, with exit 1; a wrong command line prints
+the usage and the reason and exits 2. A `gstudio.json` problem
 names the file and the key, placeholder or parameter at fault. A non-zero exit from the command
 stops the run, names the frame and the exit code, and leaves the frames already rendered; a missing
 PNG stops it naming the frame and the path. `render` checks the animation name, then
@@ -256,7 +257,9 @@ gstudio render -j 1 --farm turntable    # here
   whatever a link in the cache points to. `gstudio farm clean`, run in the project on the machine
   that renders, has the workers waiting for it remove their copies of that project. It listens for
   10 seconds, prints each worker that answers and cannot run during a farm render. A worker of 0.2.0
-  is only named: clean it there. A host really named `clean` is `clean.local`.
+  is only named: clean it there. Both name each copy that stays and then exit 1. A host really named
+  `clean` is `clean.local`.
+- **Project name.** The project directory's name may hold only letters, digits, `_`, `-` and `.`.
 - **Tools.** The worker needs what the render command runs, at the same version: `make` and gman
   1.4.0 or later for f3. gstudio does not check the version.
 - **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.

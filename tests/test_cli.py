@@ -9,6 +9,7 @@ class CommandLineTest(ProjectCase):
         lines = (
             (("play", "a"), "gstudio: error: .*invalid choice: 'play'"),
             (("--farm",), "gstudio: error: unrecognized arguments: --farm"),
+            (("--vers",), "gstudio: error: unrecognized arguments: --vers"),
             (("render",), "gstudio render: error: .*required: NAME"),
             (("render", "a", "b"), "error: unrecognized arguments: b"),
             (("render", "a", "-j"), "render: error: argument -j: expected one argument"),
