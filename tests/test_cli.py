@@ -6,7 +6,6 @@ from support import ANIM, ProjectCase
 class CommandLineTest(ProjectCase):
     def test_usage_for_any_other_command_line(self):
         lines = (
-            (),
             ("render",),
             ("render", "a", "b"),
             ("clean",),

@@ -135,6 +135,9 @@ A channel name must be a Python identifier, must not be one of the names above o
 (range, dict, namespace, cycler, joiner, lipsum) and must be read by the template: a channel the
 template never names is an error before any frame renders, and so is an undefined name.
 
+gstudio alone prints its usage and the project's animations, each as the command that renders it,
+with its length or why it cannot render.
+
 The command exits 0 on success. On any error it exits 1 with one line on stderr; any other
 command line prints usage and exits 2.
 """

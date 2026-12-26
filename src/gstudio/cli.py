@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gstudio.clean import clean
+from gstudio.listing import listing
 from gstudio.render import DEFAULT_JOBS, MAX_JOBS, render, render_one
 from gstudio.summary import summary
 
@@ -24,7 +25,7 @@ class Request:
 
 
 def parse(args: list[str]) -> Request | None:
-    if not args or args[0] not in ("render", "summary", "clean"):
+    if args[0] not in ("render", "summary", "clean"):
         return None
     command, *rest = args
     options = {}
@@ -51,7 +52,12 @@ def parse(args: list[str]) -> Request | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    request = parse(sys.argv[1:] if argv is None else argv)
+    args = sys.argv[1:] if argv is None else argv
+    if not args:
+        print(USAGE, end="\n\n")
+        listing(Path(), os.environ, sys.stdout)
+        return 0
+    request = parse(args)
     if request is None:
         print(USAGE, file=sys.stderr)
         return 2
