@@ -328,7 +328,7 @@ class FarmFailureTest(FarmCase):
         self.wait_for("there")
         code, output = self.finish(self.start(self.there, "worker", "-j", "1", "localhost"))
         self.assertEqual(code, 1)
-        self.assertIn("another worker here is using project", output)
+        self.assertIn("is in use by another gstudio here", output)
         self.assertEqual(self.finish(process)[0], 0)
         self.assertIsNone(first.poll())
 
@@ -384,8 +384,25 @@ class CleanCacheTest(FarmCase):
         with alone(self.cache, used.name):
             code, output = self.clean()
         self.assertEqual(code, 1)
-        self.assertIn("another worker here is using a-0123abcd", output)
+        self.assertIn("a-0123abcd is in use by another gstudio here", output)
         self.assertEqual((used.exists(), idle.exists()), (True, False))
+
+    def test_a_copy_it_cannot_remove_stays_and_the_others_go(self):
+        stuck, idle = self.copy("a-0123abcd"), self.copy("b-0123abcd")
+        (stuck / "build").chmod(0o500)
+        self.addCleanup((stuck / "build").chmod, 0o700)
+        code, output = self.clean()
+        self.assertEqual(code, 1)
+        self.assertRegex(output, "(?m)^gstudio: .*Permission denied")
+        self.assertEqual((stuck.exists(), idle.exists()), (True, False))
+
+    def test_a_lock_that_is_a_link_leaves_its_target_alone(self):
+        self.copy("a-0123abcd")
+        target = self.there / "target"
+        target.write_text("kept")
+        (self.cache / ".a-0123abcd.lock").symlink_to(target)
+        self.assertEqual(self.clean()[0], 0)
+        self.assertEqual(target.read_text(), "kept")
 
     def test_an_empty_cache_is_no_error(self):
         code, output = self.clean()

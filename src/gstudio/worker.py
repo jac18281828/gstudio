@@ -57,12 +57,19 @@ def full_name(host: str) -> str:
 @contextmanager
 def alone(cache: Path, name: str) -> Iterator[None]:
     cache.mkdir(parents=True, exist_ok=True)
-    with open(cache / f".{name}.lock", "w") as lock:
+    with open(cache / f".{name}.lock", "a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise GstudioError(f"another worker here is using {name}") from error
+            raise GstudioError(f"{name} is in use by another gstudio here") from error
         yield
+
+
+def remove_copy(cache: Path, name: str) -> int:
+    with alone(cache, name):
+        size = sum(file.lstat().st_size for file in (cache / name).rglob("*") if not file.is_dir())
+        shutil.rmtree(cache / name)
+    return size
 
 
 def clean_cache(environ: Mapping[str, str], out: TextIO) -> None:
@@ -72,18 +79,16 @@ def clean_cache(environ: Mapping[str, str], out: TextIO) -> None:
         for path in (sorted(cache.iterdir()) if cache.is_dir() else [])
         if CACHE_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
     ]
-    busy = None
+    kept = []
     for path in copies:
         try:
-            with alone(cache, path.name):
-                size = sum(file.lstat().st_size for file in path.rglob("*") if not file.is_dir())
-                shutil.rmtree(path)
-        except GstudioError as error:
-            busy = busy or error
+            size = remove_copy(cache, path.name)
+        except (GstudioError, OSError) as error:
+            kept.append(str(error))
         else:
             print(f"removed {path} ({size / 1e6:.0f} MB)", file=out)
-    if busy:
-        raise busy
+    if kept:
+        raise GstudioError("; ".join(kept))
     if not copies:
         print(f"nothing to remove in {cache}", file=out)
 
