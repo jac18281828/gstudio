@@ -34,8 +34,8 @@ two files:
 
 Run `gstudio render <name>` from the project's root. It renders the template for each frame, runs
 the frame's [steps](#steps), writes the frame file, runs the project's command and joins the frames
-into a movie. The template holds no geometry: the geometry stays in the asset, which the template reads unchanged, so a
-conditional drops only what the template itself reads.
+into a movie. The template holds no geometry: the geometry stays in the asset, which the template
+reads unchanged, so a conditional drops only what the template itself reads.
 
 ```sh
 gstudio                                            # the commands, and what this project can render
@@ -212,6 +212,9 @@ and the path exists, gstudio renames it to the final path, so nothing reads an u
 whatever stopped the command. A script therefore cannot record its own output path: write what the
 output reads relative to itself.
 
+gstudio reads the declared files once, as a render starts. Edit none of them while it runs: a step
+made from the edit keeps the name of the file as it was.
+
 A full render first removes everything under `build/steps/<animation>/` that none of its frames
 names. Two animations that share a pose each build it, so pruning or cleaning one never takes from
 the other.
@@ -283,8 +286,8 @@ line.
 ```
 
 `description` and `channels` are optional, since a template may compute every value from `time`;
-any other key, at either level, is an error. A channel is `{"from", "to"}` or `{"keys"}`. `fps` is a positive integer and `seconds` a positive
-finite number; `fps × seconds` must be a whole number N, the frame count, computed exactly from
+any other key, at either level, is an error. A channel is `{"from", "to"}` or `{"keys"}`. `fps` is
+a positive integer and `seconds` a positive finite number; `fps × seconds` must be a whole number N, the frame count, computed exactly from
 the JSON decimal, so 30 × 0.1 is 3.
 
 Frame k, for k from 1 to N, takes a channel's `from + (to − from) · (k − 1) / N`: frame 1 is
@@ -333,8 +336,8 @@ For animation `<name>`, frame k of N:
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
 
 gstudio adds no `Display` line and no header of any kind to the frame file: the template writes
-one with `${output}`, or the project's command adds what its renderer needs. It keeps its `.rib` suffix whatever the renderer. Frames number from 1,
-zero-padded to four digits or to the width of N if wider. Each frame is composited over opaque
+one with `${output}`, or the project's command adds what its renderer needs. It keeps its `.rib`
+suffix whatever the renderer. Frames number from 1, zero-padded to four digits or to the width of N if wider. Each frame is composited over opaque
 black honouring straight alpha, and the frame size must be even. The movie takes the next free
 version, counting from 001 across every extension; a movie is never overwritten.
 
@@ -426,8 +429,8 @@ seconds, the size from their PNGs.
 A full render skips a frame when its PNG exists, its record is byte for byte the frame file just
 generated, its command record equals the expanded command line and, in a project with `reads`, its
 record of the files read matches them. The records exist only for a frame whose command exited 0
-and left its PNG: rendering a frame removes its records and PNG first, so a frame whose render failed or was interrupted renders
-again on the next run. Changing the template, a channel, the frame count, the command or a parameter
+and left its PNG: rendering a frame removes its records and PNG first, so a frame whose render
+failed or was interrupted renders again on the next run. Changing the template, a channel, the frame count, the command or a parameter
 re-renders every frame whose frame file or expanded command it changes. A record left by an older
 gstudio has no command record, so its frame renders once more. A step's output path is in every
 frame file or command line that reads it, so a new output renders its frames again.

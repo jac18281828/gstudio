@@ -206,6 +206,9 @@ ReadArchive "../../${pose}"
 
 
 class StepCase(ProjectCase):
+    keys = WALK_KEYS
+    seconds = 1.2
+
     def setUp(self):
         super().setUp()
         self.step_stub = self.tools / "step"
@@ -237,8 +240,9 @@ class StepCase(ProjectCase):
         for name in names or POSES:
             (self.root / "poses" / f"{name}.json").write_text(text)
 
-    def write_walk(self, name="walk", template=WALK_TEMPLATE, keys=WALK_KEYS, **channel):
-        anim = {"fps": 20, "seconds": 1.2, "channels": {"POSE": {"keys": keys, **channel}}}
+    def write_walk(self, name="walk", template=WALK_TEMPLATE, **channel):
+        pose = {"keys": self.keys, **channel}
+        anim = {"fps": 20, "seconds": self.seconds, "channels": {"POSE": pose}}
         self.write_anim(name, template=template, anim=anim)
 
     def walk(self, **channel):

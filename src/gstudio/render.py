@@ -266,7 +266,7 @@ def render_in_parallel(
     running = {}
     failure = None
     with ThreadPoolExecutor(jobs) as pool:
-        try:
+        with steps.halted_by_an_interrupt():
             while True:
                 while failure is None and len(running) < jobs and (frame := next(queue, None)):
                     running[pool.submit(render_frame, root, frame, steps)] = frame
@@ -279,9 +279,6 @@ def render_in_parallel(
                         finished(frame, future.result())
                     except Exception as error:
                         failure = failure or error
-        except BaseException:
-            steps.halt()
-            raise
     if failure:
         raise failure
 

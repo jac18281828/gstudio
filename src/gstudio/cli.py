@@ -113,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
     added = command("summary", run_summary, "show what is left to render, with a time and a size")
     add_name(added)
 
-    added = command("clean", run_clean, "remove an animation's frames and keep its movies")
+    added = command("clean", run_clean, "remove an animation's frames and step outputs only")
     add_name(added)
 
     added = command("worker", run_worker, "render frames for another machine's render --farm")

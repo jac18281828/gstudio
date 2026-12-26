@@ -26,7 +26,7 @@ from typing import TextIO
 
 from gstudio.bundle import CACHE_NAME, inside, update
 from gstudio.errors import GstudioError
-from gstudio.steps import StepCall, StepFailed, Steps
+from gstudio.steps import StepCall, StepFailed, Steps, drop_all
 from gstudio.wire import (
     BEAT,
     PATIENCE,
@@ -233,8 +233,9 @@ class Worker:
         count, size = update(root, welcome["files"], fetch)
         channel.send({"get": None})
         channel.receive()
-        for left in ("build/frames", "build/steps", "renders"):
+        for left in ("build/frames", "renders"):
             shutil.rmtree(root / left, ignore_errors=True)
+        drop_all(root)
         self.say(f"{welcome['name']}: fetched {count} files, {size / 1e6:.0f} MB; ready")
 
     def serve_all(self, channel: Channel, root: Path) -> None:

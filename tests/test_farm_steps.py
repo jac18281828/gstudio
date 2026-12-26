@@ -26,8 +26,8 @@ from gstudio.worker import Worker, cache_directory
 
 SHORT = (
     "import gstudio.farm, gstudio.wire, gstudio.worker; "
-    "gstudio.wire.SILENCE = 1.5; "
-    "gstudio.wire.BEAT = gstudio.farm.BEAT = gstudio.worker.BEAT = 0.3; "
+    "gstudio.wire.SILENCE = 1.0; "
+    "gstudio.wire.BEAT = gstudio.farm.BEAT = gstudio.worker.BEAT = 0.2; "
 )
 
 
@@ -83,7 +83,7 @@ class WorkerStepsTest(FarmStepsCase):
 
     def test_a_slot_waiting_for_a_step_longer_than_the_silence_keeps_its_connection(self):
         self.walk_project({"0": "walk_a"})
-        self.configure_steps(pose={"sleep": 3.5})
+        self.configure_steps(pose={"sleep": 2.2})
         worker, output = self.render_and_work(first=SHORT)
         self.assertEqual(self.posed("there"), ["walk_a"])
         self.assertNotIn("left:", output)

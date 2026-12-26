@@ -293,22 +293,20 @@ class Farm:
             thread.start()
         failure = None
         try:
-            while not work.over():
-                result = work.results.get()
-                if result is None:
-                    continue
-                frame, outcome = result
-                try:
-                    if isinstance(outcome, Exception):
-                        raise outcome
-                    finished(frame, outcome)
-                except Exception as error:
-                    failure = failure or error
-                    work.stop()
-                work.settle()
-        except BaseException:
-            steps.halt()
-            raise
+            with steps.halted_by_an_interrupt():
+                while not work.over():
+                    result = work.results.get()
+                    if result is None:
+                        continue
+                    frame, outcome = result
+                    try:
+                        if isinstance(outcome, Exception):
+                            raise outcome
+                        finished(frame, outcome)
+                    except Exception as error:
+                        failure = failure or error
+                        work.stop()
+                    work.settle()
         finally:
             work.stop()
             for thread in threads:

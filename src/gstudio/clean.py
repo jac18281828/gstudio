@@ -7,7 +7,7 @@ from typing import TextIO
 
 from gstudio.errors import GstudioError
 from gstudio.render import check_name
-from gstudio.steps import count_files, discard, outputs_of
+from gstudio.steps import count_files, discard, outputs_of, prune
 
 
 def stale_files(directory: Path, pattern: re.Pattern[str]) -> list[Path]:
@@ -54,5 +54,6 @@ def clean(root: Path, name: str, out: TextIO) -> None:
     remove_if_empty(root, renders / "frames")
     if outputs := outputs_of(root, name):
         removed += count_files(root / outputs)
+        prune(root, name, set())
         remove(root, outputs, discard)
     print(f"{name}: removed {removed} files", file=out)

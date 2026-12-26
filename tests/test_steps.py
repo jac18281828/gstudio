@@ -8,13 +8,11 @@ import os
 import shlex
 import shutil
 import signal
-import struct
 import subprocess
 import sys
 import threading
 import time
 import unittest
-import zlib
 from unittest import mock
 
 from support import ANIM, POSES, TEMPLATE, WALK_KEYS, StepCase
@@ -27,18 +25,6 @@ from gstudio.render import load_shot, render_one
 from gstudio.summary import summary
 
 FRAMES = 24
-
-
-def blank_png(width, height):
-    def chunk(kind, data):
-        return (
-            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-        )
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    raw = (b"\0" + bytes(4 * width)) * height
-    body = chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-    return b"\x89PNG\r\n\x1a\n" + body
 
 
 class WalkTest(StepCase):
@@ -60,7 +46,7 @@ class WalkTest(StepCase):
 
     def test_frames_wanting_one_missing_pose_at_once_make_it_once(self):
         self.walk(hold=True)
-        self.configure_steps(pose={"sleep": 0.5})
+        self.configure_steps(pose={"sleep": 0.2})
         self.render("walk", jobs=4)
         self.assertEqual(len(self.step_calls("pose")), len(POSES))
         self.assertEqual(self.read_by(8)[1]["argv"], ["walk_b", "walk_b", "0"])
@@ -316,6 +302,14 @@ class FailureTest(StepCase):
     def test_a_step_that_fails(self):
         self.assert_fails_and_leaves_nothing("^frame 1: the pose step exited 2$", mode="fail")
 
+    def test_a_step_that_fails_and_leaves_what_cannot_be_deleted(self):
+        locked = "mkdir {output} && touch {output}/a && chmod 500 {output}; exit 4"
+        self.step_project({**self.pose_step, "run": f": {{POSE.from}}; {locked}"})
+        with self.assertRaisesRegex(GstudioError, "the pose step exited 4"):
+            self.render("walk")
+        for path in self.outputs():
+            (self.root / path).chmod(0o700)
+
     def test_a_step_that_writes_nothing(self):
         self.assert_fails_and_leaves_nothing(
             "^frame 1: the pose step wrote no build/steps/walk/pose/[0-9a-f]{16}$", mode="silent"
@@ -422,7 +416,11 @@ class InterruptTest(StepCase):
         self.assertEqual(len(self.finished()), 1)
 
 
-class PruneTest(StepCase):
+class RemovalCase(StepCase):
+    keys = {"0": "walk_a", "0.2": "walk_b"}
+    seconds = 0.2
+    frames = 4
+
     def setUp(self):
         super().setUp()
         self.walk()
@@ -434,6 +432,8 @@ class PruneTest(StepCase):
         (self.outside / "pose").mkdir(parents=True)
         (self.outside / "pose/kept").write_text("kept")
 
+
+class PruneTest(RemovalCase):
     def outside_holds(self):
         return sorted(path.name for path in self.outside.rglob("*"))
 
@@ -447,7 +447,7 @@ class PruneTest(StepCase):
         (self.home / "old/deeper/link").symlink_to(self.outside)
         self.write_walk(hold=True)
         self.render("walk")
-        named = sorted({self.read_by(frame)[0] for frame in range(1, FRAMES + 1)})
+        named = sorted({self.read_by(frame)[0] for frame in range(1, self.frames + 1)})
         self.assertEqual(self.outputs("walk"), named)
         self.assertLess(len(set(named) & set(before)), len(before))
         self.assertEqual([path.name for path in self.home.iterdir()], ["pose"])
@@ -456,10 +456,10 @@ class PruneTest(StepCase):
 
     def test_a_project_that_drops_its_steps_loses_their_outputs(self):
         self.write_config({"render": self.command, "template": "shot.ribt"})
-        self.write_anim("walk", template="${frame}\n", anim={"fps": 20, "seconds": 1.2})
+        self.write_anim("walk", template="${frame}\n", anim={"fps": 20, "seconds": self.seconds})
         self.render("walk")
         self.assertEqual(list(self.home.iterdir()), [])
-        self.assertEqual(len(self.outputs("other")), FRAMES)
+        self.assertEqual(len(self.outputs("other")), self.frames)
 
     def assert_behind_a_link_nothing_goes(self, link):
         moved = self.tools / "moved"
@@ -487,37 +487,25 @@ class PruneTest(StepCase):
         self.assert_behind_a_link_nothing_goes(self.home.parent)
 
 
-class CleanStepsTest(StepCase):
-    def setUp(self):
-        super().setUp()
-        self.walk()
-        self.write_walk("other")
-        self.render("walk")
-        self.render("other")
-        self.home = self.root / "build/steps/walk"
-        self.outside = self.tools / "outside"
-        (self.outside / "pose").mkdir(parents=True)
-        (self.outside / "pose/kept").write_text("kept")
-
+class CleanStepsTest(RemovalCase):
     def cleaned(self):
         out = io.StringIO()
         clean(self.root, "walk", out)
         self.assertEqual((self.outside / "pose/kept").read_text(), "kept")
-        self.assertEqual(len(self.outputs("other")), FRAMES)
+        self.assertEqual(len(self.outputs("other")), self.frames)
         return out.getvalue()
 
     def test_clean_removes_the_animations_outputs_and_counts_them(self):
         (self.home / "pose/link").symlink_to(self.outside)
         (self.home / "made").mkdir()
         (self.home / "made/file").write_text("x")
-        frames = 4 * FRAMES
-        self.assertEqual(self.cleaned(), f"walk: removed {frames + FRAMES + 2} files\n")
+        self.assertEqual(self.cleaned(), f"walk: removed {5 * self.frames + 2} files\n")
         self.assertFalse(self.home.exists())
 
     def test_clean_removes_a_link_and_not_what_it_leads_to(self):
         shutil.rmtree(self.home)
         self.home.symlink_to(self.outside)
-        self.assertEqual(self.cleaned(), f"walk: removed {4 * FRAMES + 1} files\n")
+        self.assertEqual(self.cleaned(), f"walk: removed {4 * self.frames + 1} files\n")
         self.assertFalse(self.home.is_symlink())
 
     def test_clean_follows_no_link_to_the_steps_directory(self):
@@ -525,7 +513,52 @@ class CleanStepsTest(StepCase):
         self.home.parent.rename(moved)
         self.home.parent.symlink_to(moved)
         clean(self.root, "walk", io.StringIO())
-        self.assertEqual(len(list((moved / "walk/pose").iterdir())), FRAMES)
+        self.assertEqual(len(list((moved / "walk/pose").iterdir())), self.frames)
+
+
+class TornRemovalTest(StepCase):
+    keys = {"0": "walk_a", "0.2": "walk_b"}
+    seconds = 0.2
+
+    def setUp(self):
+        super().setUp()
+        self.walk()
+        self.configure_steps(pose={"directory": True})
+        self.render("walk")
+
+    def interrupted(self, act):
+        def tear(path, **_):
+            next(path.rglob("made.json")).unlink()
+            raise KeyboardInterrupt
+
+        with mock.patch.object(steps.shutil, "rmtree", tear), self.assertRaises(KeyboardInterrupt):
+            act()
+
+    def assert_the_next_render_is_whole(self):
+        shutil.rmtree(self.root / "renders/walk/frames", ignore_errors=True)
+        self.write_walk()
+        self.render("walk")
+        self.assertEqual(len(self.outputs()), 4)
+        for output in self.outputs():
+            self.assertTrue((self.root / output / "made.json").is_file(), output)
+
+    def test_a_clean_stopped_part_way_leaves_no_output_a_render_trusts(self):
+        self.interrupted(lambda: clean(self.root, "walk", io.StringIO()))
+        self.assert_the_next_render_is_whole()
+
+    def test_a_pruning_stopped_part_way_leaves_no_output_a_render_trusts(self):
+        self.write_walk(hold=True)
+        self.interrupted(lambda: self.render("walk"))
+        self.assert_the_next_render_is_whole()
+
+    def test_a_worker_that_cannot_delete_an_output_does_not_trust_it(self):
+        output = self.root / self.outputs()[0]
+        output.chmod(0o500)
+        steps.drop_all(self.root)
+        [left] = (self.root / "build/steps").iterdir()
+        self.addCleanup((left / output.relative_to(self.root / "build/steps/walk")).chmod, 0o700)
+        self.assertFalse(output.exists())
+        self.assertTrue(left.name.endswith(".partial"))
 
 
 class ErrorTest(StepCase):
@@ -764,17 +797,19 @@ class OlderRecordsTest(StepCase):
         self.write_anim()
         (self.root / "build/frames").mkdir(parents=True)
         (self.root / "renders/spin/frames").mkdir(parents=True)
-        png = blank_png(8, 8)
         for frame in range(1, 9):
             stem = f"spin_f{frame:04d}"
             text = TEMPLATE.replace("${ROT}", str(45 * (frame - 1)))
-            (self.root / f"build/frames/{stem}.rib").write_text(text)
+            record = self.root / f"build/frames/{stem}.rib"
+            record.write_text(text)
             command = (
                 f"{shlex.quote(str(self.stub))} build/frames/{stem}.pending.rib "
                 f"renders/spin/frames/{stem}.png"
             )
             (self.root / f"build/frames/{stem}.cmd").write_text(command)
-            (self.root / f"renders/spin/frames/{stem}.png").write_bytes(png)
+            png = f"renders/spin/frames/{stem}.png"
+            subprocess.run([self.stub, record, png], cwd=self.root, check=True)
+        (self.tools / "calls.log").unlink()
         _, output = self.render()
         self.assertIn("8 frames, 0 rendered, 8 skipped", output)
         self.assertEqual(self.calls(), [])

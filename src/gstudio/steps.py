@@ -1,11 +1,12 @@
 """Name each step's output by what made it, make it once on this machine and prune what is old.
 
 usage: calls = plan_calls(project.steps, values, animation, Hashes(root))
-Steps(root).make(call, frame); prune(root, animation, {every call's output})
+Steps(root).make(call, frame); prune(root, animation, {every call's output}); drop_all(root)
 
 An output is build/steps/NAME/<step>/<16 hex digits>. The digits hash the expanded command and the
 path and content of each file the step reads. make runs the command with {output} at a temporary
-path beside the final one and renames it there only when the command succeeds.
+path beside the final one and renames it there only when the command succeeds. An output that goes
+is renamed away before it is deleted. Whatever has a final name is therefore whole.
 """
 
 import hashlib
@@ -16,7 +17,8 @@ import shlex
 import shutil
 import subprocess
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -26,6 +28,7 @@ from gstudio.project import Parts, Placeholder, Step, expand, quoted
 
 OUTPUTS = Path("build") / "steps"
 OUTPUT = Placeholder("output")
+PARTIAL = ".partial"
 POLL = 0.25
 
 
@@ -103,9 +106,17 @@ def plan_calls(
     return tuple(calls)
 
 
+def partial_of(path: str) -> str:
+    return f"{path}.{secrets.token_hex(4)}{PARTIAL}"
+
+
+def retire(path: Path) -> Path:
+    return path if path.name.endswith(PARTIAL) else path.rename(partial_of(str(path)))
+
+
 def discard(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        shutil.rmtree(retire(path))
     elif os.path.lexists(path):
         path.unlink()
 
@@ -118,8 +129,13 @@ class Steps:
         self.failed: dict[str, StepFailed] = {}
         self.halted = threading.Event()
 
-    def halt(self) -> None:
-        self.halted.set()
+    @contextmanager
+    def halted_by_an_interrupt(self) -> Iterator[None]:
+        try:
+            yield
+        except BaseException:
+            self.halted.set()
+            raise
 
     def shell(self, command: str) -> int:
         return subprocess.run(["/bin/sh", "-c", command], cwd=self.root).returncode
@@ -157,7 +173,7 @@ class Steps:
 
     def build(self, call: StepCall, frame: int, run: Callable[[str], int]) -> None:
         final = self.root / call.output
-        partial = f"{call.output}.{secrets.token_hex(4)}.partial"
+        partial = partial_of(call.output)
         try:
             final.parent.mkdir(parents=True, exist_ok=True)
             code = run(shlex.quote(partial).join(call.run))
@@ -175,7 +191,8 @@ class Steps:
         except OSError as error:
             raise StepFailed(frame, f"the {call.name} step failed: {error}") from error
         finally:
-            discard(self.root / partial)
+            with suppress(OSError):
+                discard(self.root / partial)
 
 
 def outputs_of(root: Path, name: str) -> Path | None:
@@ -200,13 +217,22 @@ def prune(root: Path, name: str, keep: set[str]) -> None:
         return
     kept_directories = {PurePosixPath(output).parent.as_posix() for output in keep}
     try:
-        for entry in (root / home).iterdir():
+        for entry in list((root / home).iterdir()):
             directory = (home / entry.name).as_posix()
             if directory not in kept_directories or not (entry.is_symlink() or entry.is_dir()):
                 discard(entry)
             elif not entry.is_symlink():
-                for output in entry.iterdir():
+                for output in list(entry.iterdir()):
                     if f"{directory}/{output.name}" not in keep:
                         discard(output)
     except OSError as error:
         raise GstudioError(f"cannot prune {home}: {error.strerror or error}") from error
+
+
+def drop_all(root: Path) -> None:
+    home = root / OUTPUTS
+    if home.is_symlink():
+        home.unlink()
+    elif home.is_dir():
+        for entry in list(home.iterdir()):
+            shutil.rmtree(retire(entry), ignore_errors=True)
