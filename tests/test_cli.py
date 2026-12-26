@@ -1,44 +1,61 @@
 import unittest
+from importlib.metadata import version
 
 from support import ANIM, ProjectCase
 
 
 class CommandLineTest(ProjectCase):
-    def test_usage_for_any_other_command_line(self):
+    def test_a_wrong_command_line_says_what_is_wrong(self):
         lines = (
-            ("render",),
-            ("render", "a", "b"),
-            ("clean",),
-            ("clean", "a", "b"),
-            ("play", "a"),
-            ("--help",),
-            ("render", "-j", "a"),
-            ("render", "a", "-j"),
-            ("render", "-j", "0", "a"),
-            ("render", "-j", "5", "a"),
-            ("render", "-j", "two", "a"),
-            ("clean", "-j", "2", "a"),
-            ("summary",),
-            ("render", "a", "--frame"),
-            ("render", "--frame", "0", "a"),
-            ("render", "--frame", "x", "a"),
-            ("render", "--frame", "1", "-j", "2", "a"),
-            ("render", "--frame", "1", "--farm", "a"),
-            ("clean", "--farm", "a"),
-            ("worker",),
-            ("worker", "--frame", "1", "a"),
+            (("play", "a"), "gstudio: error: .*invalid choice: 'play'"),
+            (("--farm",), "gstudio: error: unrecognized arguments: --farm"),
+            (("render",), "gstudio render: error: .*required: NAME"),
+            (("render", "a", "b"), "error: unrecognized arguments: b"),
+            (("render", "a", "-j"), "render: error: argument -j: expected one argument"),
+            (("render", "-j", "a"), "render: error: argument -j: invalid int value: 'a'"),
+            (("render", "-j", "0", "a"), "render: error: argument -j: invalid choice: '?0"),
+            (("render", "-j", "5", "a"), "render: error: argument -j: invalid choice: '?5"),
+            (("render", "a", "--frame"), "render: error: argument --frame: expected one"),
+            (("render", "--frame", "0", "a"), 'argument --frame: "0" is not a frame number'),
+            (("render", "--frame", "x", "a"), 'argument --frame: "x" is not a frame number'),
+            (("render", "--frame", "1", "-j", "2", "a"), "render: error: --frame renders one"),
+            (("render", "--frame", "1", "--farm", "a"), "render: error: --frame renders one"),
+            (("render", "--far", "a"), "error: unrecognized arguments: --far"),
+            (("summary",), "gstudio summary: error: .*required: NAME"),
+            (("clean",), "gstudio clean: error: .*required: NAME"),
+            (("clean", "a", "b"), "error: unrecognized arguments: b"),
+            (("clean", "-j", "2", "a"), "error: unrecognized arguments: "),
+            (("worker",), "gstudio worker: error: .*required: HOST"),
+            (("worker", "--frame", "1", "a"), "error: unrecognized arguments: "),
+            (("worker", "-j", "2", "clean"), "gstudio worker: error: clean takes no -j"),
         )
-        for args in lines:
+        for args, pattern in lines:
             with self.subTest(args=args):
                 done = self.run_gstudio(*args)
-                self.assertEqual(done.returncode, 2)
-                self.assertEqual(
-                    done.stderr,
-                    "usage: gstudio render [-j 1-4] [--farm] NAME | "
-                    "gstudio render --frame N NAME | gstudio summary|clean NAME | "
-                    "gstudio worker [-j 1-4] HOST | gstudio worker clean\n",
-                )
-                self.assertEqual(done.stdout, "")
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertTrue(done.stderr.startswith("usage: gstudio "), done.stderr)
+                self.assertRegex(done.stderr.splitlines()[-1], pattern)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_every_command_has_help(self):
+        whole = self.run_gstudio("--help")
+        self.assertEqual((whole.returncode, whole.stderr), (0, ""))
+        for command, says in (
+            ("render", "--farm"),
+            ("summary", "NAME"),
+            ("clean", "NAME"),
+            ("worker", "HOST"),
+        ):
+            with self.subTest(command=command):
+                self.assertRegex(whole.stdout, rf"(?m)^ +{command} +\w")
+                done = self.run_gstudio(command, "--help")
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                self.assertTrue(done.stdout.startswith(f"usage: gstudio {command} "))
+                self.assertIn(says, done.stdout)
+
+    def test_version(self):
+        done = self.run_gstudio("--version")
+        self.assertEqual((done.returncode, done.stdout), (0, f"gstudio {version('gstudio')}\n"))
 
     def test_success_writes_the_movie(self):
         self.write_anim()

@@ -41,7 +41,8 @@ def listing(root: Path, environ: Mapping[str, str], out: TextIO) -> None:
             file=out,
         )
         return
-    width = max(map(len, names))
+    words = {name: f"-- {name}" if name.startswith("-") else name for name in names}
+    width = max(map(len, words.values()))
     print("this project's animations:", file=out)
     for name in names:
-        print(f"  gstudio render {name:<{width}}  {describe(root, name, environ)}", file=out)
+        print(f"  gstudio render {words[name]:<{width}}  {describe(root, name, environ)}", file=out)

@@ -37,7 +37,8 @@ holds no geometry: the geometry stays in the asset, which the template reads unc
 conditional drops only what the template itself reads.
 
 ```sh
-gstudio                                            # what this project can render
+gstudio                                            # the commands, and what this project can render
+gstudio render --help                              # one command's options
 gstudio render turntable
 RENDERER=gmanpathtracer gstudio render turntable   # f3 declares RENDERER, see below
 gstudio render turntable --frame 60                # one frame, no movie

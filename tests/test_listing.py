@@ -14,10 +14,8 @@ class ListingTest(ProjectCase):
         done = self.run_gstudio()
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual(sorted(self.root.rglob("*")), before)
-        usage, blank, *rest = done.stdout.splitlines()
-        self.assertTrue(usage.startswith("usage: gstudio render "))
-        self.assertEqual(blank, "")
-        return rest
+        self.assertTrue(done.stdout.startswith("usage: gstudio "))
+        return done.stdout.rpartition("\n\n")[2].splitlines()
 
     def test_each_animation_is_a_command_with_its_length(self):
         self.write_anim("walk")
@@ -30,6 +28,11 @@ class ListingTest(ProjectCase):
                 "  gstudio render walk  8 frames, 4 fps, 2 s",
             ],
         )
+
+    def test_a_name_like_an_option_is_listed_as_a_command_that_runs(self):
+        self.write_anim("-j")
+        self.assertIn("gstudio render -- -j  8 frames", self.lines()[1])
+        self.assertEqual(self.run_gstudio("render", "--", "-j").returncode, 0)
 
     def test_names_line_up(self):
         self.write_anim("a")
