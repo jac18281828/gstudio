@@ -110,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     added.add_argument(
         "host",
         metavar="HOST",
-        help='the machine that renders, or "clean" to remove the project copies kept here',
+        help='the machine that renders, or "clean" to empty the cache of project copies here',
     )
     add_jobs(added)
     return parser

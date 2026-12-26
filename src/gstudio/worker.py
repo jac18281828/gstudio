@@ -43,6 +43,7 @@ from gstudio.wire import (
 
 RETRY = 2.0
 CACHE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*-[0-9a-f]{8}")
+LOCK_NAME = re.compile(rf"\.{CACHE_NAME.pattern}\.lock")
 
 
 def cache_directory(environ: Mapping[str, str]) -> Path:
@@ -65,31 +66,42 @@ def alone(cache: Path, name: str) -> Iterator[None]:
         yield
 
 
+def remove(path: Path) -> int:
+    if path.is_symlink() or not path.is_dir():
+        size = path.lstat().st_size
+        path.unlink()
+        return size
+    size = sum(file.lstat().st_size for file in path.rglob("*") if not file.is_dir())
+    shutil.rmtree(path)
+    return size
+
+
 def remove_copy(cache: Path, name: str) -> int:
     with alone(cache, name):
-        size = sum(file.lstat().st_size for file in (cache / name).rglob("*") if not file.is_dir())
-        shutil.rmtree(cache / name)
-    return size
+        return remove(cache / name)
 
 
 def clean_cache(environ: Mapping[str, str], out: TextIO) -> None:
     cache = cache_directory(environ)
-    copies = [
+    found = [
         path
         for path in (sorted(cache.iterdir()) if cache.is_dir() else [])
-        if CACHE_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
+        if not LOCK_NAME.fullmatch(path.name)
     ]
     kept = []
-    for path in copies:
+    for path in found:
         try:
-            size = remove_copy(cache, path.name)
+            if CACHE_NAME.fullmatch(path.name):
+                size = remove_copy(cache, path.name)
+            else:
+                size = remove(path)
         except (GstudioError, OSError) as error:
             kept.append(str(error))
         else:
             print(f"removed {path} ({size / 1e6:.0f} MB)", file=out)
     if kept:
         raise GstudioError("; ".join(kept))
-    if not copies:
+    if not found:
         print(f"nothing to remove in {cache}", file=out)
 
 

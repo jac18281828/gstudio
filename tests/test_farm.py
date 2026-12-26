@@ -367,17 +367,25 @@ class CleanCacheTest(FarmCase):
     def clean(self):
         return self.finish(self.start(self.there, "worker", "clean"))
 
-    def test_it_removes_every_copy_and_nothing_else(self):
+    def test_it_empties_the_cache_and_touches_nothing_outside_it(self):
         copies = [self.copy("f3-0123abcd"), self.copy("my.shot-89abcdef")]
-        kept = [self.copy("notes"), self.cache / "file-0123abcd", self.cache / "link-0123abcd"]
-        kept[1].write_text("x")
-        kept[2].symlink_to(self.root)
+        strays = [self.copy("notes"), self.cache / "file", self.cache / ".DS_Store"]
+        links = [self.cache / "link-0123abcd", copies[0] / "directory", copies[0] / "file"]
+        beside = self.cache.parent / "other-0123abcd"
+        for path in (strays[1], strays[2], beside):
+            path.write_text("x")
+        links[0].symlink_to(self.root)
+        links[1].symlink_to(self.root)
+        links[2].symlink_to(beside)
+        before = sorted(self.root.rglob("*"))
         code, output = self.clean()
         self.assertEqual(code, 0, output)
-        self.assertEqual(output, "".join(f"removed {path} (2 MB)\n" for path in copies))
-        self.assertEqual([path.exists() for path in copies + kept], [False] * 2 + [True] * 3)
-        self.assertTrue(self.root.is_dir())
+        self.assertIn(f"removed {copies[0]} (2 MB)\n", output)
+        self.assertEqual([p.name for p in self.cache.iterdir() if p.suffix != ".lock"], [])
+        self.assertEqual((sorted(self.root.rglob("*")), beside.read_text()), (before, "x"))
         self.assertTrue((self.there / ".config/gstudio/farm.key").is_file())
+        code, output = self.clean()
+        self.assertEqual((code, output), (0, f"nothing to remove in {self.cache}\n"))
 
     def test_a_copy_in_use_stays_and_the_others_go(self):
         used, idle = self.copy("a-0123abcd"), self.copy("b-0123abcd")
