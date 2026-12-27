@@ -451,6 +451,12 @@ partial movie an interrupted encode leaves. It follows no symbolic link there an
 animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor
 `gstudio.json`, so it also cleans up after a deleted animation.
 
+## Contributing
+
+Bug reports, fixes and features are welcome.
+[CONTRIBUTING.md](https://github.com/jac18281828/gstudio/blob/main/CONTRIBUTING.md) covers setup,
+the checks to run and pull requests.
+
 ## License
 
 BSD-3-Clause; see `LICENSE`.
