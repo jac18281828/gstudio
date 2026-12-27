@@ -1,6 +1,6 @@
 [project]
 name = "gstudio"
-version = "0.2.2"
+version = "0.3.0"
 description = "Animate a render project: a Jinja2 shot template rendered once per frame by the project's own command, joined into a movie with ffmpeg"
 readme = "README.md"
 license = "BSD-3-Clause"

@@ -1,3 +1,11 @@
+# 0.3.0 (2026-12-26)
+
+* a project can name `steps` in `gstudio.json`, commands run before a frame renders, such as posing a figure and then fitting its clothes. Each step says what it `reads`, and runs only when its command or one of those files changes: a turntable around one pose poses once, a walk once per distinct pose
+* a channel in `anim.json` can take `keys`, values at given times. Numbers move from key to key; names, such as poses, reach a step as `{POSE.from}`, `{POSE.to}` and `{POSE.mix}`. `"hold": true` keeps each value until the next key
+* a project can list the files its template or render command reads in a top-level `reads`; a change to one renders every frame again
+* `gstudio render --farm` runs a frame's steps on the machine that renders it. A project with steps needs every worker on this version, with the steps' own tools installed; a project without them still renders on 0.2 workers
+* templates can read `${output}`, the frame's PNG path, so `output` is no longer a channel name
+
 # 0.2.1 (2026-12-26)
 
 * `gstudio farm clean`, run in a project on the machine that renders, has every waiting worker remove its copy of that project. It names each worker that answers and exits 1 if none does or a copy stays. Workers need this version; an older one is named and left alone
