@@ -550,12 +550,13 @@ class FarmCleanTest(FarmCase):
             thread.join(10)
             self.assertFalse(thread.is_alive())
 
-    def test_a_worker_lost_before_it_answers_counts_until_it_comes_back(self):
+    def test_a_worker_lost_before_it_answers_counts(self):
         self.pretend(lambda channel: channel.receive())
         error, output = self.clean(1.0)
         self.assertEqual(error, "not cleaned: pretender")
         self.assertIn("pretender left: connection closed", output)
 
+    def test_a_lost_worker_that_comes_back_and_answers_is_forgiven(self):
         def leave_and_return(channel):
             channel.receive()
             channel.close()
