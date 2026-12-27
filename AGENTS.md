@@ -1,10 +1,9 @@
 # AGENTS.md
 
-gstudio animates RenderMan render projects such as `~/src/3d/f3` and `~/src/3d/dylan`. It fills a
-shot template's placeholders once per frame, renders each frame with
-[gman](https://github.com/jac18281828/gman) and joins the frames into a movie with ffmpeg. It
-never edits a project's masters: every file it writes goes under the project's `build/` or
-`renders/`. POSIX only: macOS and Linux.
+gstudio animates RenderMan render projects. It fills a shot template's placeholders once per frame,
+renders each frame with [gman](https://github.com/jac18281828/gman) and joins the frames into a
+movie with ffmpeg. It never edits a project's masters: every file it writes goes under the
+project's `build/` or `renders/`. POSIX only: macOS and Linux.
 
 ## Project facts
 

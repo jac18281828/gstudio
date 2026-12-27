@@ -368,7 +368,7 @@ class CleanCacheTest(FarmCase):
         return self.finish(self.start(self.there, "worker", "clean"))
 
     def test_it_empties_the_cache_and_touches_nothing_outside_it(self):
-        copies = [self.copy("f3-0123abcd"), self.copy("my.shot-89abcdef")]
+        copies = [self.copy("robot-0123abcd"), self.copy("my.shot-89abcdef")]
         strays = [self.copy("notes"), self.cache / "file", self.cache / ".DS_Store"]
         links = [self.cache / "link-0123abcd", copies[0] / "directory", copies[0] / "file"]
         beside = self.cache.parent / "other-0123abcd"

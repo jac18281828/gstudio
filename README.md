@@ -28,9 +28,37 @@ A project's root holds `gstudio.json` and, for each animation, a directory `anim
 two files:
 
 - the shot template, named by `gstudio.json`: the scene as the renderer reads it, `../../` paths
-  included, plus the dialect below. A RenderMan template is RIB written as a
-  `shots/<shot>/shot.rib` is, with no `Display` unless it names `${output}`.
+  included, plus the dialect below. A RenderMan template is RIB whose `Display` names
+  `${output}`, or has none when the render command adds it.
 - `anim.json`, its channels: the frame rate, the length and the named values that move over time.
+
+The examples here share one made-up project, a robot that turns in one animation and walks in
+another:
+
+```
+robot/
+  gstudio.json
+  anims/turntable/    anim.json and shot.ribt
+  anims/walk/         anim.json and shot.ribt
+  assets/robot/       robot.rib, the whole figure, and the parts it reads
+  lights/             studio.rib
+```
+
+Its `anims/turntable/shot.ribt` turns the robot by a value that [`anim.json`](#animjson) moves:
+
+```
+Display "${output}" "file" "rgba"
+Format 1280 720 1
+Projection "perspective" "fov" [30]
+Translate 0 0 10
+WorldBegin
+ReadArchive "../../lights/studio.rib"
+AttributeBegin
+Rotate ${BODY_Y_ROTATION} 0 1 0
+ReadArchive "../../assets/robot/robot.rib"
+AttributeEnd
+WorldEnd
+```
 
 Run `gstudio render <name>` from the project's root. It renders the template for each frame, runs
 the frame's [steps](#steps), writes the frame file, runs the project's command and joins the frames
@@ -41,7 +69,7 @@ reads unchanged, so a conditional drops only what the template itself reads.
 gstudio                                            # the commands, and what this project can render
 gstudio render --help                              # one command's options
 gstudio render turntable
-RENDERER=gmanpathtracer gstudio render turntable   # f3 declares RENDERER, see below
+RENDERER=gmanpathtracer gstudio render turntable   # another renderer, see Parameters
 gstudio render turntable --frame 60                # one frame, no movie
 gstudio summary turntable                          # frames, and a guess at time and size
 gstudio clean turntable                            # remove its frames; the next render renders all
@@ -62,12 +90,11 @@ gstudio clean turntable                            # remove its frames; the next
 There is no default command and no built-in renderer. A project without `gstudio.json` cannot
 render. `gstudio clean` reads no `gstudio.json`.
 
-This is f3's, a RenderMan project, as an example. Its `make frame` target writes a RIB that starts
-with `Display "<output>" "file" "rgba"`, holds the frame file's content and runs `gman` on it:
+The robot's runs gman on the frame file and lets the environment choose the renderer:
 
 ```json
 {
-  "render": "make frame RIB={input} OUT={output} RENDERER={RENDERER}",
+  "render": "gman -r {RENDERER} {input}",
   "template": "shot.ribt",
   "parameters": {"RENDERER": "gmanraytracer"}
 }
@@ -89,7 +116,7 @@ placeholders expand before it runs:
 | `{step}` | each step's output path, by the step's name |
 
 The paths are relative to the project's root. The command's contract: exit 0 and leave a PNG at
-`{output}`.
+`{output}`. The robot's command need not name it, since the template's `Display` does.
 
 - Every expanded value is shell-quoted, so write a placeholder bare, never inside quotes of the
   command's own. A value holding a space or a `$` reaches the command as one unaltered argument.
@@ -104,7 +131,7 @@ The paths are relative to the project's root. The command's contract: exit 0 and
 A declared parameter takes its default from `gstudio.json`. An environment variable of the same
 name, set to any value including the empty string, replaces it. gstudio reads no undeclared
 environment variable. A declared parameter that neither `render` nor a step names is an error. A
-project that wants an environment variable to steer its command declares it, as the example
+project that wants an environment variable to steer its command declares it, as the robot
 declares `RENDERER`.
 
 ### Errors
@@ -125,18 +152,19 @@ the pose. The project defines the steps and an animation supplies the [keys](#ke
 nobody says how often a step runs: a turntable around one pose poses once, a walk poses once per
 distinct pose and a held pose is reused for the whole hold.
 
-This project poses and then adjusts a figure, with a pose script that blends two poses:
+To walk, the robot is posed and then its clothes adjusted, by two scripts of the project's own in
+`tools/`. The pose script blends two poses from `poses/`:
 
 ```json
 {
   "template": "shot.ribt",
   "parameters": {"RENDERER": "gmanraytracer"},
-  "reads": ["lights", "build/tex"],
+  "reads": ["lights"],
   "steps": [
     {
       "name": "pose",
-      "run": "python3 tools/pose.py assets/f3 poses/{POSE.from}.json poses/{POSE.to}.json {POSE.mix} {output}",
-      "reads": ["assets/f3", "tools/pose.py", "poses/{POSE.from}.json", "poses/{POSE.to}.json"]
+      "run": "python3 tools/pose.py assets/robot poses/{POSE.from}.json poses/{POSE.to}.json {POSE.mix} {output}",
+      "reads": ["assets/robot", "tools/pose.py", "poses/{POSE.from}.json", "poses/{POSE.to}.json"]
     },
     {"name": "adjust", "run": "python3 tools/adjust.py {pose} {output}", "reads": ["tools/adjust.py"]}
   ],
@@ -152,14 +180,14 @@ Its walk, with six poses a fifth of a second apart, in `anims/walk/anim.json`:
                     "0.6": "walk_d", "0.8": "walk_e", "1": "walk_f", "1.2": "walk_a"}}}}
 ```
 
-and its template, which writes its own `Display` line, since `render` runs gman on the frame file,
-and reads what `adjust` made:
+and its template, the turntable's but for reading what `adjust` made:
 
 ```
-Display "${output}" "file" "rgba"
-...
-ReadArchive "../../${adjust}/f3.rib"
+ReadArchive "../../${adjust}/robot.rib"
 ```
+
+The steps belong to the whole project, so its turntable now reads that path too, and holds one pose
+with `"POSE": {"keys": {"0": "walk_a"}}` among its channels.
 
 A step has a `name`, a `run` command and optionally `reads`; any other key is an error. A name
 matches `[a-z][a-z0-9_]*`, is unique and is not a name the dialect already uses, `input`,
@@ -231,9 +259,9 @@ unless the comment contains a delimiter, which the dialect then reads.
 AttributeBegin
 Rotate ${BODY_Y_ROTATION} 0 1 0
 Translate ${ lerp(0, 10, time / seconds) } 0 0
-ReadArchive "../../assets/f3/lookdev/torso.rib"
+ReadArchive "../../assets/robot/torso.rib"
 % if time < 2.5
-ReadArchive "../../assets/f3/lookdev/coat.rib"
+ReadArchive "../../assets/robot/coat.rib"
 % endif
 AttributeEnd
 ```
@@ -367,8 +395,8 @@ already rendering finish and are kept.
 `-j` counts the frames rendering here; a worker's own `-j`, two by default, counts its frames.
 
 ```sh
-gstudio worker -j 1 AG-MacBook-Pro      # on the other machine: the host name of the one that renders
-gstudio render -j 1 --farm turntable    # here
+gstudio worker -j 1 my-mac         # on the other machine: the name of the one that renders
+gstudio render -j 1 --farm turntable   # here
 ```
 
 - **Network.** The worker dials out and opens no port. The render listens on TCP 47810 while it
@@ -398,7 +426,7 @@ gstudio render -j 1 --farm turntable    # here
   and starts each render with none. Each machine builds its own, since sending a posed figure costs
   more than posing it. A render with steps refuses a worker too old to run them.
 - **Tools.** The worker needs what the render command and the steps run, at the same version:
-  `make` and gman 1.4.0 or later for f3. gstudio does not check the version.
+  gman 1.4.0 or later for the robot. gstudio does not check the version.
 - **Failures.** A worker that is lost, or silent for 20 seconds, gives its frame to another machine.
   A worker whose step or render command fails stops, and its frame renders elsewhere. One worker
   process per machine serves a project; use `-j` for more frames.
