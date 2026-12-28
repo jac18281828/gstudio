@@ -14,8 +14,9 @@ what order and what happens to the output. gstudio knows no renderer, pose or bo
 ## Install
 
 gstudio needs `python3` 3.12 or later and `ffmpeg` and `ffprobe` on `PATH` with the `libx264`
-encoder; `--loop` needs `libsvtav1` too. Jinja2 is the one Python dependency. The project's render
-command and steps bring their own tools: gman, for a RenderMan project.
+encoder; `--loop` needs ffmpeg 6.0 or later with `libsvtav1` too. Jinja2 is the one Python
+dependency. The project's render command and steps bring their own tools: gman, for a RenderMan
+project.
 
 ```sh
 uv tool install gstudio                    # the released version, from PyPI
@@ -402,7 +403,8 @@ Current browsers play one; many chat and mail programs do not, so send those the
 channel goes from 0 to 360 repeats without a jump, because its last frame stops one step short of
 360.
 
-`--loop` needs an ffmpeg with the `libsvtav1` encoder and stops before the first frame without it.
+`--loop` needs ffmpeg 6.0 or later with the `libsvtav1` encoder, and stops before the first frame
+when that encoder is missing.
 Versions of that encoder before 3.0 refuse frames smaller than 64x64.
 
 ## Frames at once

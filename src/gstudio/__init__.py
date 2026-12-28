@@ -73,8 +73,8 @@ never overwritten. Each frame is composited over opaque black honouring straight
 frame size must be even.
 
 render --loop also writes the same frames as an animated AVIF that repeats forever, for a web page:
-renders/NAME/NAME_vNNN.avif, with the movie's version number. It needs an ffmpeg with the libsvtav1
-encoder and stops before the first frame without it.
+renders/NAME/NAME_vNNN.avif, with the movie's version number. It needs ffmpeg 6.0 or
+later with the libsvtav1 encoder, and stops before the first frame when that encoder is missing.
 
 render --frame N renders only frame N, to the PNG a full render would write, even if that frame is
 up to date, and makes no movie. It runs the steps whose outputs are missing and prints the PNG with
