@@ -362,7 +362,7 @@ For animation `<name>`, frame k of N:
 | `build/frames/<name>_f<k>.time` | the seconds that frame took, steps included, for `summary`'s guess |
 | `build/steps/<name>/<step>/<16 hex>` | a step's output |
 | `renders/<name>/frames/<name>_f<k>.png` | the command's render |
-| `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
+| `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, BT.709 colour, at the animation's frame rate |
 | `renders/<name>/<name>_vNNN.avif` | with `--loop`, the same frames as an animated AVIF that repeats forever |
 
 gstudio adds no `Display` line and no header of any kind to the frame file: the template writes one

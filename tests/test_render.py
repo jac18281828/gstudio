@@ -12,6 +12,7 @@ from support import ANIM, TEMPLATE, ProjectCase
 from gstudio.errors import GstudioError
 
 FRAMES = 8
+RED_LUMA_IN_BT709 = 63
 
 
 def probe(movie):
@@ -24,7 +25,8 @@ def probe(movie):
             "-select_streams",
             "v:0",
             "-show_entries",
-            "stream=codec_name,pix_fmt,width,height,r_frame_rate,nb_read_frames",
+            "stream=codec_name,pix_fmt,width,height,r_frame_rate,nb_read_frames,"
+            "color_range,color_space,color_transfer,color_primaries",
             "-of",
             "json",
             str(movie),
@@ -535,6 +537,10 @@ class MovieTest(ProjectCase):
                 "width": 16,
                 "height": 12,
                 "pix_fmt": "yuv420p",
+                "color_range": "tv",
+                "color_space": "bt709",
+                "color_transfer": "iec61966-2-1",
+                "color_primaries": "bt709",
                 "r_frame_rate": "4/1",
                 "nb_read_frames": str(FRAMES),
             },
@@ -569,6 +575,11 @@ class MovieTest(ProjectCase):
         self.configure_stub(pixel=(255, 255, 255, 128))
         movie, _ = self.render()
         self.assertTrue(110 <= luma(movie) <= 140, luma(movie))
+
+    def test_a_movie_holds_the_colours_its_tags_promise(self):
+        self.write_anim()
+        self.configure_stub(pixel=(255, 0, 0, 255))
+        self.assertAlmostEqual(luma(self.render()[0]), RED_LUMA_IN_BT709, delta=2)
 
     def test_opaque_white_stays_white(self):
         self.write_anim()

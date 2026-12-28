@@ -7,9 +7,8 @@ import unittest
 from unittest import mock
 
 from support import ANIM, ProjectCase
-from test_render import luma
+from test_render import RED_LUMA_IN_BT709, luma
 
-RED_LUMA_IN_BT709 = 63
 FOREVER = 2**63 - 1
 
 

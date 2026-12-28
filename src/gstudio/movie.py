@@ -8,14 +8,14 @@ from pathlib import Path
 from gstudio.errors import GstudioError
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-OVER_BLACK = "format=gbrap,premultiply=inplace=1"
-AS_BT709 = (
+PICTURE = (
+    "format=gbrap,premultiply=inplace=1,"
     "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
     "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1"
 )
 LOOP_ENCODER = "libsvtav1"
-MOVIE = ["-vf", f"{OVER_BLACK},format=yuv420p", "-c:v", "libx264", "-pix_fmt", "yuv420p"]
-LOOP = ["-vf", f"{OVER_BLACK},{AS_BT709}", "-c:v", LOOP_ENCODER, "-crf", "30", "-loop", "0"]
+MOVIE = ["-vf", PICTURE, "-c:v", "libx264"]
+LOOP = ["-vf", PICTURE, "-c:v", LOOP_ENCODER, "-crf", "30", "-loop", "0"]
 
 
 def png_size(path: Path) -> tuple[int, int]:
