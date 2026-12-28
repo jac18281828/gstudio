@@ -21,15 +21,19 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import IO
 
 from gstudio.bundle import digest, files_at, inside
 from gstudio.errors import GstudioError
+from gstudio.output import shown_on_failure
 from gstudio.project import Parts, Placeholder, Step, expand, quoted
 
 OUTPUTS = Path("build") / "steps"
 OUTPUT = Placeholder("output")
 PARTIAL = ".partial"
 POLL = 0.25
+
+Run = Callable[[str, IO[bytes] | None], int]
 
 
 @dataclass(frozen=True)
@@ -122,8 +126,9 @@ def discard(path: Path) -> None:
 
 
 class Steps:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, verbose: bool = False):
         self.root = root
+        self.verbose = verbose
         self.changed = threading.Condition()
         self.running: set[str] = set()
         self.failed: dict[str, StepFailed] = {}
@@ -137,14 +142,15 @@ class Steps:
             self.halted.set()
             raise
 
-    def shell(self, command: str) -> int:
-        return subprocess.run(["/bin/sh", "-c", command], cwd=self.root).returncode
+    def shell(self, command: str, output: IO[bytes] | None) -> int:
+        shell = ["/bin/sh", "-c", command]
+        return subprocess.run(shell, cwd=self.root, stdout=output, stderr=output).returncode
 
     def make(
         self,
         call: StepCall,
         frame: int,
-        run: Callable[[str], int] | None = None,
+        run: Run | None = None,
         waiting: Callable[[], None] = lambda: None,
     ) -> None:
         while True:
@@ -171,18 +177,19 @@ class Steps:
                 self.running.discard(call.output)
                 self.changed.notify_all()
 
-    def build(self, call: StepCall, frame: int, run: Callable[[str], int]) -> None:
+    def build(self, call: StepCall, frame: int, run: Run) -> None:
         final = self.root / call.output
         partial = partial_of(call.output)
         try:
             final.parent.mkdir(parents=True, exist_ok=True)
-            code = run(shlex.quote(partial).join(call.run))
-            if self.halted.is_set():
-                raise GstudioError("interrupted")
-            if code != 0:
-                raise StepFailed(frame, f"the {call.name} step exited {code}")
-            if not (self.root / partial).exists():
-                raise StepFailed(frame, f"the {call.name} step wrote no {call.output}")
+            with shown_on_failure(self.verbose, StepFailed) as output:
+                code = run(shlex.quote(partial).join(call.run), output)
+                if self.halted.is_set():
+                    raise GstudioError("interrupted")
+                if code != 0:
+                    raise StepFailed(frame, f"the {call.name} step exited {code}")
+                if not (self.root / partial).exists():
+                    raise StepFailed(frame, f"the {call.name} step wrote no {call.output}")
             try:
                 os.replace(self.root / partial, final)
             except OSError:

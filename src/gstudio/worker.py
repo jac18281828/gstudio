@@ -1,6 +1,6 @@
 """Render frames for another Mac's gstudio render --farm.
 
-usage: work(host, jobs, environ, out), clean_cache(environ, out)
+usage: work(host, jobs, environ, out, verbose), clean_cache(environ, out)
 
 The worker dials out and opens no port. It keeps a copy of each project it renders for in its cache
 directory and removes one when the machine that renders runs gstudio farm clean. It runs a frame's
@@ -22,10 +22,11 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from stat import S_ISDIR
-from typing import TextIO
+from typing import IO, TextIO
 
 from gstudio.bundle import CACHE_NAME, inside, update
 from gstudio.errors import GstudioError
+from gstudio.output import shown_on_failure
 from gstudio.steps import StepCall, StepFailed, Steps, drop_all
 from gstudio.wire import (
     BEAT,
@@ -153,13 +154,21 @@ class Heartbeat:
 
 
 class Worker:
-    def __init__(self, host: str, jobs: int, environ: Mapping[str, str], out: TextIO):
+    def __init__(
+        self,
+        host: str,
+        jobs: int,
+        environ: Mapping[str, str],
+        out: TextIO,
+        verbose: bool = False,
+    ):
         self.host = full_name(host)
         self.port = farm_port(environ)
         self.jobs = jobs
         self.environ = environ
         self.cache = cache_directory(environ)
         self.out = out
+        self.verbose = verbose
         self.leaving = threading.Event()
         self.failure: Exception | None = None
         self.key = read_key(environ)
@@ -239,7 +248,7 @@ class Worker:
         self.say(f"{welcome['name']}: fetched {count} files, {size / 1e6:.0f} MB; ready")
 
     def serve_all(self, channel: Channel, root: Path) -> None:
-        self.steps = Steps(root)
+        self.steps = Steps(root, self.verbose)
         others = [
             threading.Thread(target=self.guard, args=(self.join, root))
             for _ in range(self.jobs - 1)
@@ -283,8 +292,11 @@ class Worker:
                 raise Lost("the worker is stopping")
             beat()
 
+        def run(command: str, output: IO[bytes] | None) -> int:
+            return self.run(root, command, beat, output)
+
         for call in calls:
-            self.steps.make(call, frame, lambda command: self.run(root, command, beat), waiting)
+            self.steps.make(call, frame, run, waiting)
 
     def render(self, channel: Channel, root: Path, job: dict) -> None:
         source, output = root / inside(job["input"]), root / inside(job["output"])
@@ -300,12 +312,13 @@ class Worker:
         except StepFailed as error:
             channel.send({"failed": error.why})
             raise
-        code = self.run(root, job["command"], beat)
-        seconds = time.monotonic() - started
-        if code != 0 or not output.is_file():
-            why = f"the render command exited {code}" if code else "the render command wrote no PNG"
-            channel.send({"failed": why})
-            raise GstudioError(f"frame {job['frame']}: {why}")
+        with shown_on_failure(self.verbose, GstudioError) as printed:
+            code = self.run(root, job["command"], beat, printed)
+            seconds = time.monotonic() - started
+            if code != 0 or not output.is_file():
+                why = f"the render command {f'exited {code}' if code else 'wrote no PNG'}"
+                channel.send({"failed": why})
+                raise GstudioError(f"frame {job['frame']}: {why}")
         data = output.read_bytes()
         channel.send({"seconds": seconds})
         channel.send_bytes(data)
@@ -314,9 +327,12 @@ class Worker:
             path.unlink()
         self.say(f"frame {job['frame']}  {seconds:.1f} s")
 
-    def run(self, root: Path, command: str, beat: Heartbeat) -> int:
+    def run(self, root: Path, command: str, beat: Heartbeat, output: IO[bytes] | None) -> int:
         beat()
-        process = subprocess.Popen(["/bin/sh", "-c", command], cwd=root, start_new_session=True)
+        shell = ["/bin/sh", "-c", command]
+        process = subprocess.Popen(
+            shell, cwd=root, start_new_session=True, stdout=output, stderr=output
+        )
         try:
             while True:
                 try:
@@ -353,11 +369,13 @@ class Worker:
             time.sleep(RETRY)
 
 
-def work(host: str, jobs: int, environ: Mapping[str, str], out: TextIO) -> None:
+def work(
+    host: str, jobs: int, environ: Mapping[str, str], out: TextIO, verbose: bool = False
+) -> None:
     for number in (signal.SIGHUP, signal.SIGTERM):
         if signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, signal.default_int_handler)
     try:
-        Worker(host, jobs, environ, out).work()
+        Worker(host, jobs, environ, out, verbose).work()
     except KeyboardInterrupt:
         print("worker: stopped", file=out, flush=True)

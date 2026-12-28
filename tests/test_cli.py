@@ -29,6 +29,7 @@ class CommandLineTest(ProjectCase):
             (("worker",), "gstudio worker: error: .*required: HOST"),
             (("worker", "--frame", "1", "a"), "error: unrecognized arguments: "),
             (("worker", "-j", "2", "clean"), "gstudio worker: error: clean takes no -j"),
+            (("worker", "-v", "clean"), "gstudio worker: error: clean takes no -v"),
             (("farm",), "gstudio farm: error: .*required: clean"),
             (("farm", "play"), "gstudio farm: error: argument clean: invalid choice: 'play'"),
         )
@@ -86,10 +87,55 @@ class CommandLineTest(ProjectCase):
         values = [call["argv"][2] for call in self.calls()]
         self.assertEqual(values, ["default"] * 8 + ["other"] * 8)
 
-    def test_the_command_output_passes_through_in_order(self):
+    def test_a_command_that_succeeds_shows_nothing_it_printed(self):
         self.write_anim()
         self.configure_stub(chatter=True)
-        done = self.run_gstudio("render", "-j", "1", "spin")
+        for args in (("--frame", "2"), ("-j", "1"), ("-j", "4")):
+            with self.subTest(args=args):
+                done = self.run_gstudio("render", "spin", *args)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                self.assertNotIn("stub", done.stdout)
+
+    def test_a_command_that_fails_shows_what_it_printed_then_the_error(self):
+        self.write_anim()
+        for how, why in (
+            ("fail_frames", "the render command exited 3"),
+            ("silent_frames", "the render command wrote no renders/spin/frames/spin_f0003.png"),
+        ):
+            for args in (("--frame", "3"), ("-j", "1")):
+                with self.subTest(how=how, args=args):
+                    self.configure_stub(chatter=True, **{how: [3]})
+                    done = self.run_gstudio("render", "spin", *args)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertNotIn("stub", done.stdout)
+                    self.assertEqual(
+                        done.stderr.splitlines(),
+                        ["stub says 3", "stub warns 3", f"gstudio: frame 3: {why}"],
+                    )
+
+    def test_a_failure_shown_when_verbose_is_shown_once(self):
+        self.write_anim()
+        self.configure_stub(chatter=True, fail_frames=[3])
+        done = self.run_gstudio("render", "spin", "--frame", "3", "--verbose")
+        self.assertEqual(done.stdout.splitlines(), ["stub says 3"])
+        self.assertEqual(
+            done.stderr.splitlines(),
+            ["stub warns 3", "gstudio: frame 3: the render command exited 3"],
+        )
+
+    def test_a_failure_shows_output_that_is_not_text(self):
+        self.write_project(render=r"printf 'odd \377 end'; exit 5; : {input} {output}")
+        self.write_anim()
+        done = self.run_gstudio("render", "spin")
+        self.assertEqual(
+            done.stderr.splitlines(),
+            ["odd \ufffd end", "gstudio: frame 1: the render command exited 5"],
+        )
+
+    def test_verbose_passes_the_command_output_through_in_order(self):
+        self.write_anim()
+        self.configure_stub(chatter=True)
+        done = self.run_gstudio("render", "-v", "-j", "1", "spin")
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
         self.assertEqual(lines[1], "stub says 1")

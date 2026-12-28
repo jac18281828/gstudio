@@ -30,8 +30,8 @@ a pose or a bone is. It is a JSON object with these keys and no others:
   }
 
 That is one project's command, shown as an example. render is a template that runs through
-/bin/sh -c, from the project's root, once per frame, with gstudio's environment and its stdout and
-stderr passing through. These placeholders expand before it runs:
+/bin/sh -c, from the project's root, once per frame, with gstudio's environment. These
+placeholders expand before it runs:
 
   {input}     build/frames/NAME_fNNNN.pending.rib, the frame file
   {output}    renders/NAME/frames/NAME_fNNNN.png, where the command leaves the frame's PNG
@@ -51,6 +51,10 @@ at fault, before the first frame renders. There is no default command.
 The command must exit 0 and leave a PNG at {output}. A non-zero exit or a missing PNG stops the run
 with an error naming the frame and leaves the frames already rendered.
 
+What the command and the steps print stays hidden while they succeed, warnings included. When one
+fails, everything it printed goes to stderr before gstudio's error. render -v, or --verbose, shows
+it all as it comes. gstudio worker takes -v too: each machine hides or shows the commands it runs.
+
 For each frame render runs the frame's steps, writes the rendered template, and nothing else, to
 build/frames/NAME_fNNNN.pending.rib, and runs the command. The template or the command adds whatever
 the renderer needs: a Display line with ${output}, an option, a driver. Frames number from 1 and pad
@@ -58,7 +62,7 @@ to four digits, or to the width of the frame count if wider.
 
 render keeps two frames rendering at once, or the number -j gives, from 1 to 4. Frame 1 renders
 alone first, since every other frame must match its size. Frames start in order and may finish in
-any order, and their commands' output interleaves, so a command must not share a scratch file
+any order, and with -v their commands' output interleaves. A command must not share a scratch file
 between frames; -j 1 renders one at a time. A failed frame starts no more; those already rendering
 finish and are kept. render first prints how many frames it has to render; each rendered frame then
 prints its number, how many frames are done, the seconds it took, the time elapsed, the time left

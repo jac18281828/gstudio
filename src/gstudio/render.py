@@ -7,12 +7,13 @@ from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, TextIO
+from typing import IO, TYPE_CHECKING, TextIO
 
 from gstudio.animation import Animation, Blend, load_animation
 from gstudio.dialect import ShotTemplate, format_number
 from gstudio.errors import GstudioError
 from gstudio.movie import check_size, encode, png_size
+from gstudio.output import shown_on_failure
 from gstudio.progress import Progress
 from gstudio.project import (
     STEP_FIELDS,
@@ -37,9 +38,9 @@ def check_name(name: str) -> None:
         raise GstudioError(f'"{name}" is not an animation name: use letters, digits, _ and -')
 
 
-def run_command(root: Path, command: str, frame: int) -> None:
+def run_command(root: Path, command: str, frame: int, output: IO[bytes] | None) -> None:
     try:
-        done = subprocess.run(["/bin/sh", "-c", command], cwd=root)
+        done = subprocess.run(["/bin/sh", "-c", command], cwd=root, stdout=output, stderr=output)
     except OSError as error:
         raise GstudioError(f"frame {frame}: cannot run the render command: {error}") from error
     if done.returncode != 0:
@@ -241,9 +242,10 @@ def render_frame(root: Path, frame: Frame, steps: Steps) -> float:
     for call in frame.steps:
         steps.make(call, frame.number)
     prepare_frame(root, frame)
-    run_command(root, frame.command, frame.number)
-    if not (root / frame.png).exists():
-        raise GstudioError(f"frame {frame.number}: the render command wrote no {frame.png}")
+    with shown_on_failure(steps.verbose, GstudioError) as output:
+        run_command(root, frame.command, frame.number, output)
+        if not (root / frame.png).exists():
+            raise GstudioError(f"frame {frame.number}: the render command wrote no {frame.png}")
     return time.monotonic() - started
 
 
@@ -290,8 +292,9 @@ def render_frames(
     jobs: int,
     progress: Progress,
     farm: "Farm | None",
+    verbose: bool,
 ) -> None:
-    steps = Steps(root)
+    steps = Steps(root, verbose)
     first = frames[0]
     rest = [frame for frame in stale if frame.number != first.number]
     if len(rest) < len(stale):
@@ -320,14 +323,21 @@ def render_frames(
         render_in_parallel(root, rest, jobs, finished, steps)
 
 
-def render_one(root: Path, name: str, environ: Mapping[str, str], number: int, out: TextIO) -> Path:
+def render_one(
+    root: Path,
+    name: str,
+    environ: Mapping[str, str],
+    number: int,
+    out: TextIO,
+    verbose: bool = False,
+) -> Path:
     shot = load_shot(root, name, environ)
     if not 1 <= number <= shot.animation.frames:
         raise GstudioError(f"{name} has frames 1 to {shot.animation.frames}, not {number}")
     [frame] = shot.plan([number])
     make_directories(root, frame)
     out.flush()
-    seconds = render_frame(root, frame, Steps(root))
+    seconds = render_frame(root, frame, Steps(root, verbose))
     record_frame(root, frame, seconds)
     check_size(root / frame.png)
     print(f"{frame.png} ({seconds:.1f} s)", file=out)
@@ -341,6 +351,7 @@ def render(
     out: TextIO,
     jobs: int = DEFAULT_JOBS,
     farm: "Farm | None" = None,
+    verbose: bool = False,
 ) -> Path:
     shot = load_shot(root, name, environ)
     animation, renders, digits = shot.animation, shot.renders, shot.digits
@@ -357,7 +368,8 @@ def render(
     )
     if farm and any(frame.number != frames[0].number for frame in stale):
         farm.open(root, bool(shot.project.steps))
-    render_frames(root, frames, stale, jobs, Progress(len(frames), len(stale), jobs, out), farm)
+    progress = Progress(len(frames), len(stale), jobs, out)
+    render_frames(root, frames, stale, jobs, progress, farm, verbose)
 
     print(f"{name}: {len(frames)} frames, {len(stale)} rendered, {current} skipped", file=out)
     print(f"encoding {animation.frames} frames", file=out, flush=True)

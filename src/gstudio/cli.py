@@ -37,12 +37,12 @@ def run_render(args: argparse.Namespace) -> None:
     if args.frame is not None:
         if args.farm or args.jobs:
             args.parser.error("--frame renders one frame here: leave out -j and --farm")
-        render_one(root, args.name, os.environ, args.frame, sys.stdout)
+        render_one(root, args.name, os.environ, args.frame, sys.stdout, args.verbose)
     elif args.farm:
         with Farm(os.environ, sys.stdout) as farm:
-            render(root, args.name, os.environ, sys.stdout, jobs, farm)
+            render(root, args.name, os.environ, sys.stdout, jobs, farm, args.verbose)
     else:
-        render(root, args.name, os.environ, sys.stdout, jobs)
+        render(root, args.name, os.environ, sys.stdout, jobs, verbose=args.verbose)
 
 
 def run_summary(args: argparse.Namespace) -> None:
@@ -55,9 +55,11 @@ def run_clean(args: argparse.Namespace) -> None:
 
 def run_worker(args: argparse.Namespace) -> None:
     if args.host != "clean":
-        work(args.host, args.jobs or DEFAULT_JOBS, os.environ, sys.stdout)
+        work(args.host, args.jobs or DEFAULT_JOBS, os.environ, sys.stdout, args.verbose)
     elif args.jobs:
         args.parser.error("clean takes no -j")
+    elif args.verbose:
+        args.parser.error("clean takes no -v")
     else:
         clean_cache(os.environ, sys.stdout)
 
@@ -87,6 +89,15 @@ def add_jobs(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_verbose(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="show what the render command and the steps print, not only when one fails",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gstudio",
@@ -109,6 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     added.add_argument(
         "--frame", type=frame_number, metavar="N", help="render only frame N, and no movie"
     )
+    add_verbose(added)
 
     added = command("summary", run_summary, "show what is left to render, with a time and a size")
     add_name(added)
@@ -123,6 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
         help='the machine that renders, or "clean" to empty the cache of project copies here',
     )
     add_jobs(added)
+    add_verbose(added)
 
     added = command("farm", run_farm, "have the waiting workers remove their copy of this project")
     added.add_argument(

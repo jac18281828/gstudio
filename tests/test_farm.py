@@ -130,6 +130,29 @@ class FarmTest(FarmCase):
         self.assertEqual(code, 1)
         self.assertIn("the render command exited 9", output)
 
+    def test_a_worker_shows_what_a_command_prints_only_when_it_fails_or_verbose(self):
+        hold = f"until grep -q there {self.log}; do sleep 0.05; done"
+        for there, args, shown in (
+            ("echo chat", (), False),
+            ("echo chat", ("-v",), True),
+            ("echo chat; exit 9", (), True),
+        ):
+            with self.subTest(there=there, args=args):
+                (self.tools / "where.log").unlink(missing_ok=True)
+                self.run_gstudio("clean", "spin")
+                self.project(there=there, here=f"[ {{frame}} = 1 ] || {{{{ {hold}; }}}}")
+                worker = self.start(self.there, "worker", "-j", "1", *args, "localhost")
+                render = self.start(self.here, "render", "-j", "1", "--farm", "spin")
+                code, output = self.finish(render)
+                self.assertEqual(code, 0, output)
+                self.assertNotIn("chat", output)
+                if "exit" not in there:
+                    worker.send_signal(signal.SIGINT)
+                _, output = self.finish(worker)
+                self.assertEqual("chat\n" in output, shown, output)
+                if "exit" in there:
+                    self.assertRegex(output, r"chat\ngstudio: frame \d: .* exited 9\n$")
+
     def test_a_killed_workers_frame_renders_here(self):
         hold = f"until grep -q there {self.log}; do sleep 0.05; done"
         self.project(there="sleep 60", here=f"[ {{frame}} = 1 ] || {{{{ {hold}; }}}}")

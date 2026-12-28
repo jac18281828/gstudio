@@ -103,7 +103,7 @@ The robot's runs gman on the frame file and lets the environment choose the rend
 ### The command
 
 `render` is a template. It runs through the shell (`/bin/sh -c`), from the project's root, once per
-frame, with the environment gstudio inherited; its stdout and stderr pass through. These
+frame, with the environment gstudio inherited; `-v` shows [what it prints](#output). These
 placeholders expand before it runs:
 
 | Placeholder | Value |
@@ -136,8 +136,8 @@ declares `RENDERER`.
 
 ### Errors
 
-Every error is one line, `gstudio: <message>`, on stderr, with exit 1; a wrong command line prints
-the usage and the reason and exits 2. A `gstudio.json` problem
+Every error is one line, `gstudio: <message>`, on stderr, with exit 1, after whatever a failed
+command printed; a wrong command line prints the usage and the reason and exits 2. A `gstudio.json` problem
 names the file and the key, placeholder or parameter at fault. A non-zero exit from the command
 stops the run, names the frame and the exit code, and leaves the frames already rendered; a missing
 PNG stops it naming the frame and the path. A step that fails stops the run in the same way:
@@ -381,13 +381,18 @@ frame 374  374/480 done  2.7 s  elapsed 0:03  left 2:23  ETA Fri 14:32
 among the frames rendering at once. The run ends with `<name>: N frames, R rendered, S skipped`,
 `encoding N frames` and the movie's path.
 
+What the render command and the steps print stays hidden while they succeed, warnings included.
+When one fails, everything it printed goes to stderr before gstudio's error. `gstudio render -v`,
+or `--verbose`, shows it all as it comes. `gstudio worker` takes `-v` too, and each machine hides or
+shows the commands it runs.
+
 ## Frames at once
 
 `gstudio render <name>` keeps two frames rendering at once; `-j N`, from 1 to 4, changes that.
 Frame 1 renders alone first, since every other frame must match its size. Frames start in order and
-may finish in any order, and their commands' output interleaves. A command must not share a scratch
-file between frames; use `-j 1` for one that does. A failed frame starts no more frames, and those
-already rendering finish and are kept.
+may finish in any order, and with `-v` their commands' output interleaves. A command must not share
+a scratch file between frames; use `-j 1` for one that does. A failed frame starts no more frames,
+and those already rendering finish and are kept.
 
 ## A render farm
 

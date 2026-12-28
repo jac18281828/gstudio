@@ -327,6 +327,26 @@ class FailureTest(StepCase):
             r"^frame 1: the pose step exited (-9|137)$", mode="kill"
         )
 
+    def test_what_a_step_prints_shows_only_when_it_fails_or_verbose(self):
+        said = {**self.pose_step, "run": f"echo posing; echo odd >&2; {self.pose_step['run']}"}
+        self.step_project(said)
+        quiet = self.run_gstudio("render", "walk", "--frame", "1")
+        self.assertEqual((quiet.returncode, quiet.stderr), (0, ""))
+        self.assertNotIn("posing", quiet.stdout)
+        self.run_gstudio("clean", "walk")
+        verbose = self.run_gstudio("render", "walk", "--frame", "1", "-v")
+        self.assertEqual((verbose.returncode, verbose.stderr), (0, "odd\n"))
+        self.assertIn("posing\n", verbose.stdout)
+        self.run_gstudio("clean", "walk")
+        for mode, why in (("fail", "exited 2"), ("silent", "wrote no build/steps/walk/pose/")):
+            with self.subTest(mode=mode):
+                self.configure_steps(pose={"mode": mode})
+                failed = self.run_gstudio("render", "walk", "--frame", "1")
+                self.assertEqual((failed.returncode, failed.stdout), (1, ""))
+                *shown, error = failed.stderr.splitlines()
+                self.assertEqual(shown, ["posing", "odd"])
+                self.assertIn(f"gstudio: frame 1: the pose step {why}", error)
+
     def test_a_step_that_cannot_run(self):
         real = subprocess.run
 
@@ -780,7 +800,7 @@ class WaitingTest(StepCase):
         self.running, self.release = threading.Event(), threading.Event()
 
     def first(self, end):
-        def run(command):
+        def run(command, output):
             self.running.set()
             self.release.wait(10)
             raise end
