@@ -1,3 +1,9 @@
+# 0.3.1 (2026-12-28)
+
+* `gstudio render --loop NAME` also writes the frames as an animated AVIF that repeats forever, for a web page, beside the movie and with its version number. It needs ffmpeg 6.0 or later with the `libsvtav1` encoder
+* what the render command and the steps print stays hidden unless one fails, when all of it is shown. `-v` or `--verbose` on `gstudio render` and `gstudio worker` shows it as it comes
+* a movie has the colours of its frames: it is converted to BT.709 and tagged so. Movies from earlier versions were BT.601 with no tag, and players showed red as slightly orange; render again to replace one, which renders no up-to-date frame
+
 # 0.3.0 (2026-12-26)
 
 * a project can name `steps` in `gstudio.json`, commands run before a frame renders, such as posing a figure and then fitting its clothes. Each step says what it `reads`, and runs only when its command or one of those files changes: a turntable around one pose poses once, a walk once per distinct pose
