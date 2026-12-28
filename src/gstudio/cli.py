@@ -35,14 +35,23 @@ def frame_number(text: str) -> int:
 def run_render(args: argparse.Namespace) -> None:
     root, jobs = Path(), args.jobs or DEFAULT_JOBS
     if args.frame is not None:
-        if args.farm or args.jobs:
-            args.parser.error("--frame renders one frame here: leave out -j and --farm")
+        if args.farm or args.jobs or args.loop:
+            args.parser.error("--frame renders one frame here: leave out -j, --farm and --loop")
         render_one(root, args.name, os.environ, args.frame, sys.stdout, args.verbose)
     elif args.farm:
         with Farm(os.environ, sys.stdout) as farm:
-            render(root, args.name, os.environ, sys.stdout, jobs, farm, args.verbose)
+            render(
+                root,
+                args.name,
+                os.environ,
+                sys.stdout,
+                jobs,
+                farm,
+                verbose=args.verbose,
+                loop=args.loop,
+            )
     else:
-        render(root, args.name, os.environ, sys.stdout, jobs, verbose=args.verbose)
+        render(root, args.name, os.environ, sys.stdout, jobs, verbose=args.verbose, loop=args.loop)
 
 
 def run_summary(args: argparse.Namespace) -> None:
@@ -117,6 +126,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_name(added)
     add_jobs(added)
     added.add_argument("--farm", action="store_true", help="share the frames with gstudio workers")
+    added.add_argument(
+        "--loop", action="store_true", help="also make an AVIF that repeats, for a web page"
+    )
     added.add_argument(
         "--frame", type=frame_number, metavar="N", help="render only frame N, and no movie"
     )

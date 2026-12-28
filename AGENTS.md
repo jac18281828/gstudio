@@ -21,7 +21,7 @@ project's `build/` or `renders/`. POSIX only: macOS and Linux.
   from that version's `CHANGELOG.md` section.
 - **Machine:** the owner's workstation, where gman, ffmpeg and a CPU for path-traced renders live.
 - **gman:** `gman` on `PATH`, release 1.4.0 or later; `GMAN=<path>` overrides it.
-- **ffmpeg:** `ffmpeg` and `ffprobe` on `PATH`, with the `libx264` encoder.
+- **ffmpeg:** `ffmpeg` and `ffprobe` on `PATH`, with the `libx264` and `libsvtav1` encoders.
 - **Python:** a `uv` package, Python 3.12 or later (`.python-version`), source in `src/gstudio/`.
   Jinja2 is its one dependency, locked in `uv.lock`. Run it in the repo with `uv run gstudio`; the
   owner installs the `gstudio` command with `uv tool install --editable ~/src/gstudio`.

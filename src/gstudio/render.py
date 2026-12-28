@@ -13,7 +13,7 @@ from typing import IO, TYPE_CHECKING, TextIO
 from gstudio.animation import Animation, Blend, load_animation
 from gstudio.dialect import ShotTemplate, format_number
 from gstudio.errors import GstudioError, Interrupted
-from gstudio.movie import check_size, encode, png_size
+from gstudio.movie import check_loop_encoder, check_size, encode, encode_loop, png_size
 from gstudio.output import shown_on_failure
 from gstudio.progress import Progress
 from gstudio.project import (
@@ -31,8 +31,8 @@ if TYPE_CHECKING:
 ANIMATION_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MIN_DIGITS = 4
 DEFAULT_JOBS = 2
-INTERRUPTED = (-signal.SIGINT, 128 + signal.SIGINT)
 MAX_JOBS = 4
+INTERRUPTED = (-signal.SIGINT, 128 + signal.SIGINT)
 
 
 def check_name(name: str) -> None:
@@ -347,6 +347,17 @@ def render_one(
     return root / frame.png
 
 
+def make_movie(root: Path, shot: Shot, out: TextIO, loop: bool) -> Path:
+    fps, frames = shot.animation.fps, shot.animation.frames
+    print(f"encoding {frames} frames", file=out, flush=True)
+    movie = encode(root, shot.renders, shot.name, fps, frames, shot.digits)
+    print(movie.relative_to(root), file=out, flush=True)
+    if loop:
+        looped = encode_loop(root, shot.renders, shot.name, fps, frames, shot.digits, movie)
+        print(looped.relative_to(root), file=out)
+    return movie
+
+
 def render(
     root: Path,
     name: str,
@@ -355,9 +366,11 @@ def render(
     jobs: int = DEFAULT_JOBS,
     farm: "Farm | None" = None,
     verbose: bool = False,
+    loop: bool = False,
 ) -> Path:
     shot = load_shot(root, name, environ)
-    animation, renders, digits = shot.animation, shot.renders, shot.digits
+    if loop:
+        check_loop_encoder(root)
     frames = shot.plan_all()
     make_directories(root, frames[0])
     prune(root, name, {call.output for frame in frames for call in frame.steps})
@@ -375,7 +388,4 @@ def render(
     render_frames(root, frames, stale, jobs, progress, farm, verbose)
 
     print(f"{name}: {len(frames)} frames, {len(stale)} rendered, {current} skipped", file=out)
-    print(f"encoding {animation.frames} frames", file=out, flush=True)
-    movie = encode(root, renders, name, animation.fps, animation.frames, digits)
-    print(movie.relative_to(root), file=out)
-    return movie
+    return make_movie(root, shot, out, loop)

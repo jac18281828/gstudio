@@ -2,7 +2,7 @@
 
 A project's steps, such as posing a figure and fitting what it wears, run before a frame renders.
 
-usage: gstudio render [-j 1-4] [--farm] NAME | gstudio render --frame N NAME |
+usage: gstudio render [-j 1-4] [--farm] [--loop] NAME | gstudio render --frame N NAME |
        gstudio summary|clean NAME | gstudio worker [-j 1-4] HOST |
        gstudio worker clean | gstudio farm clean
 
@@ -72,6 +72,10 @@ yuv420p at the animation's frame rate, from exactly the N frames of the animatio
 never overwritten. Each frame is composited over opaque black honouring straight alpha, and the
 frame size must be even.
 
+render --loop also writes the same frames as an animated AVIF that repeats forever, for a web page:
+renders/NAME/NAME_vNNN.avif, with the movie's version number. It needs an ffmpeg with the libsvtav1
+encoder and stops before the first frame without it.
+
 render --frame N renders only frame N, to the PNG a full render would write, even if that frame is
 up to date, and makes no movie. It runs the steps whose outputs are missing and prints the PNG with
 its seconds. After a change to a file that nothing declares in reads, the other frames are still
@@ -121,9 +125,9 @@ seconds recorded in build/frames/NAME_fNNNN.time, at two frames at once, the siz
 gstudio clean NAME removes what NAME's renders left, so the next render renders every frame:
 build/frames/NAME_f<digits>.rib, .pending.rib, .cmd, .reads and .time, the frames
 renders/NAME/frames/NAME_f<digits>.png at any digit width, the step outputs in build/steps/NAME/ and
-an interrupted encode's renders/NAME/.NAME_v<digits>.partial.mp4. It removes renders/NAME/frames/
-once empty and leaves every movie, build/frames/ and any other animation's files. It prints "NAME:
-removed N files" and needs neither anims/NAME/ nor gstudio.json.
+an interrupted encode's renders/NAME/.NAME_v<digits>.partial.mp4 or .partial.avif. It removes
+renders/NAME/frames/ once empty and leaves every movie and loop, build/frames/ and any other
+animation's files. It prints "NAME: removed N files" and needs neither anims/NAME/ nor gstudio.json.
 
 A full render skips a frame when its PNG exists, its frame file is byte for byte the record
 build/frames/NAME_fNNNN.rib, the expanded command line equals the command record

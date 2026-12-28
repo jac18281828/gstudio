@@ -14,8 +14,8 @@ what order and what happens to the output. gstudio knows no renderer, pose or bo
 ## Install
 
 gstudio needs `python3` 3.12 or later and `ffmpeg` and `ffprobe` on `PATH` with the `libx264`
-encoder. Jinja2 is the one Python dependency. The project's render command and steps bring their
-own tools: gman, for a RenderMan project.
+encoder; `--loop` needs `libsvtav1` too. Jinja2 is the one Python dependency. The project's render
+command and steps bring their own tools: gman, for a RenderMan project.
 
 ```sh
 uv tool install gstudio                    # the released version, from PyPI
@@ -70,6 +70,7 @@ gstudio                                            # the commands, and what this
 gstudio render --help                              # one command's options
 gstudio render turntable
 RENDERER=gmanpathtracer gstudio render turntable   # another renderer, see Parameters
+gstudio render --loop turntable                    # the movie, and an AVIF that repeats
 gstudio render turntable --frame 60                # one frame, no movie
 gstudio summary turntable                          # frames, and a guess at time and size
 gstudio clean turntable                            # remove its frames; the next render renders all
@@ -362,6 +363,7 @@ For animation `<name>`, frame k of N:
 | `build/steps/<name>/<step>/<16 hex>` | a step's output |
 | `renders/<name>/frames/<name>_f<k>.png` | the command's render |
 | `renders/<name>/<name>_vNNN.mp4` | the movie: H.264, `yuv420p`, at the animation's frame rate |
+| `renders/<name>/<name>_vNNN.avif` | with `--loop`, the same frames as an animated AVIF that repeats forever |
 
 gstudio adds no `Display` line and no header of any kind to the frame file: the template writes one
 with `${output}`, or the project's command adds what its renderer needs. It keeps its `.rib` suffix
@@ -379,12 +381,29 @@ frame 374  374/480 done  2.7 s  elapsed 0:03  left 2:23  ETA Fri 14:32
 
 `left` and `ETA` average the frames rendered in this run over the frames still to render, shared
 among the frames rendering at once. The run ends with `<name>: N frames, R rendered, S skipped`,
-`encoding N frames` and the movie's path.
+`encoding N frames`, the movie's path and, with `--loop`, the loop's.
 
 What the render command and the steps print stays hidden while they succeed, warnings included.
 When one fails, everything it printed goes to stderr before gstudio's error. `gstudio render -v`,
 or `--verbose`, shows it all as it comes. `gstudio worker` takes `-v` too, and each machine hides or
 shows the commands it runs.
+
+## A loop
+
+`gstudio render --loop <name>` also writes the frames as an animated AVIF, beside the movie and with
+its version number. When every frame is up to date it only encodes. An AVIF repeats in a web page
+with no player and no script:
+
+```html
+<img src="turntable_v001.avif" alt="The robot turning">
+```
+
+Current browsers play one; many chat and mail programs do not, so send those the movie. A turn whose
+channel goes from 0 to 360 repeats without a jump, because its last frame stops one step short of
+360.
+
+`--loop` needs an ffmpeg with the `libsvtav1` encoder and stops before the first frame without it.
+Versions of that encoder before 3.0 refuse frames smaller than 64x64.
 
 ## Frames at once
 
@@ -479,9 +498,9 @@ frame again once the file is declared in `reads`. A step detects a change to the
 `gstudio clean <name>` removes what `render` wrote for the animation: the records, the command
 records, records of files read, times and pending frame files in `build/frames/`, the PNGs in
 `renders/<name>/frames/` at any digit width, the step outputs in `build/steps/<name>/` and the
-partial movie an interrupted encode leaves. It follows no symbolic link there and removes
-`renders/<name>/frames/` once that is empty. Movies stay, and so do the files of every other
-animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor
+partial movie or loop an interrupted encode leaves. It follows no symbolic link there and removes
+`renders/<name>/frames/` once that is empty. Movies and loops stay, and so do the files of every
+other animation. It prints `<name>: removed N files` and needs neither `anims/<name>/` nor
 `gstudio.json`, so it also cleans up after a deleted animation.
 
 ## Contributing

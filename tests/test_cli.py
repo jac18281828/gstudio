@@ -21,6 +21,7 @@ class CommandLineTest(ProjectCase):
             (("render", "--frame", "x", "a"), 'argument --frame: "x" is not a frame number'),
             (("render", "--frame", "1", "-j", "2", "a"), "render: error: --frame renders one"),
             (("render", "--frame", "1", "--farm", "a"), "render: error: --frame renders one"),
+            (("render", "--frame", "1", "--loop", "a"), "render: error: --frame renders one"),
             (("render", "--far", "a"), "error: unrecognized arguments: --far"),
             (("summary",), "gstudio summary: error: .*required: NAME"),
             (("clean",), "gstudio clean: error: .*required: NAME"),

@@ -1,4 +1,4 @@
-"""Clean an animation: remove its frames, records, step outputs and a partial movie."""
+"""Clean an animation: remove its frames, records, step outputs and partial movies."""
 
 import re
 from collections.abc import Callable
@@ -44,7 +44,7 @@ def clean(root: Path, name: str, out: TextIO) -> None:
             re.compile(rf"{stem}_f[0-9]+(\.pending\.rib|\.rib|\.cmd|\.reads|\.time)"),
         ),
         (renders / "frames", re.compile(rf"{stem}_f[0-9]+\.png")),
-        (renders, re.compile(rf"\.{stem}_v[0-9]+\.partial\.mp4")),
+        (renders, re.compile(rf"\.{stem}_v[0-9]+\.partial\.(mp4|avif)")),
     ]
     removed = 0
     for directory, pattern in targets:

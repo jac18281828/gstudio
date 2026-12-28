@@ -117,6 +117,9 @@ class WholeNameTest(CleanCase):
             "renders/spin/spin_v001.partial.mp4",
             "renders/spin/.spin_v.partial.mp4",
             "renders/spin/.spin_v001.partial.mp4.bak",
+            "renders/spin/.spin_v001.partial.avif.bak",
+            "renders/spin/.spin_v001.partial.webm",
+            "renders/spin/spin_v001.avif",
             "renders/spin/.xspin_v001.partial.mp4",
             "renders/spin/frames/.spin_v001.partial.mp4",
             "renders/spin_x/.spin_x_v001.partial.mp4",
@@ -131,8 +134,9 @@ class WholeNameTest(CleanCase):
             "build/frames/spin_f0001.cmd",
             "renders/spin/frames/spin_f0001.png",
             "renders/spin/.spin_v001.partial.mp4",
+            "renders/spin/.spin_v001.partial.avif",
         )
-        self.assertEqual(self.clean().stdout, "spin: removed 5 files\n")
+        self.assertEqual(self.clean().stdout, "spin: removed 6 files\n")
         self.assertEqual(self.files(), sorted(stay))
 
 

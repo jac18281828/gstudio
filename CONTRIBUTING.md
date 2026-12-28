@@ -22,8 +22,8 @@ Ask in an issue before you add a dependency: Jinja2 is the only one.
 ## Set up
 
 You need macOS or Linux, [uv](https://docs.astral.sh/uv/), and `ffmpeg` and `ffprobe` on `PATH`
-with the `libx264` encoder. uv installs Python and the rest. You don't need gman or any other
-renderer to run the tests.
+with the `libx264` and `libsvtav1` encoders. uv installs Python and the rest. You don't need gman or
+any other renderer to run the tests.
 
 ```sh
 uv sync
