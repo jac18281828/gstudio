@@ -27,7 +27,7 @@ from typing import IO, TextIO
 from gstudio.bundle import CACHE_NAME, inside, update
 from gstudio.errors import GstudioError
 from gstudio.output import shown_on_failure
-from gstudio.steps import StepCall, StepFailed, Steps, drop_all
+from gstudio.steps import CommandFailed, StepCall, Steps, drop_all
 from gstudio.wire import (
     BEAT,
     PATIENCE,
@@ -309,16 +309,16 @@ class Worker:
         beat = Heartbeat(channel)
         try:
             self.make_steps(root, job["frame"], calls, beat)
-        except StepFailed as error:
+            with shown_on_failure(self.verbose) as printed:
+                code = self.run(root, job["command"], beat, printed)
+                seconds = time.monotonic() - started
+                if code != 0:
+                    raise CommandFailed(job["frame"], f"the render command exited {code}")
+                if not output.is_file():
+                    raise CommandFailed(job["frame"], "the render command wrote no PNG")
+        except CommandFailed as error:
             channel.send({"failed": error.why})
             raise
-        with shown_on_failure(self.verbose, GstudioError) as printed:
-            code = self.run(root, job["command"], beat, printed)
-            seconds = time.monotonic() - started
-            if code != 0 or not output.is_file():
-                why = f"the render command {f'exited {code}' if code else 'wrote no PNG'}"
-                channel.send({"failed": why})
-                raise GstudioError(f"frame {job['frame']}: {why}")
         data = output.read_bytes()
         channel.send({"seconds": seconds})
         channel.send_bytes(data)

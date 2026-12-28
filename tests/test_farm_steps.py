@@ -5,6 +5,7 @@ usage: uv run python -I -m unittest discover -s tests
 
 import io
 import shlex
+import signal
 import socket
 import threading
 import time
@@ -21,7 +22,7 @@ from gstudio.errors import GstudioError
 from gstudio.farm import Farm
 from gstudio.render import render
 from gstudio.steps import Steps
-from gstudio.wire import WORKER, open_channel
+from gstudio.wire import WORKER, Lost, open_channel
 from gstudio.worker import Worker, cache_directory
 
 SHORT = (
@@ -121,6 +122,53 @@ class WorkerStepsTest(FarmStepsCase):
             left.chmod(0o700)
         self.assertFalse((self.cache_copy() / "build/steps/other").exists())
         self.assertNotIn("build/steps/other/pose/local", manifest(self.root))
+
+    def test_a_worker_shows_what_a_step_prints_only_when_it_fails_or_verbose(self):
+        said = self.tools / "said"
+        for end, args, shown in (("", (), False), ("", ("-v",), True), ("exit 7", (), True)):
+            with self.subTest(end=end, args=args):
+                said.unlink(missing_ok=True)
+                self.run_gstudio("clean", "spin")
+                step = (
+                    f"case $PWD in *there*) echo chat; touch {shlex.quote(str(said))}; "
+                    f"{end or ':'};; esac; {self.step_run('pose', '{POSE.from}')}"
+                )
+                self.walk_project({"0": "walk_a"})
+                self.step_project(
+                    {**self.pose_step, "run": step},
+                    render=f"case $PWD in *there*) ;; *) [ {{frame}} = 1 ] || "
+                    f"until [ -e {shlex.quote(str(said))} ]; do sleep 0.05; done;; esac; "
+                    f"{self.command}",
+                )
+                worker = self.start(self.there, "worker", "-j", "1", *args, "localhost")
+                render = self.start(self.here, "render", "-j", "1", "--farm", "spin")
+                code, output = self.finish(render)
+                self.assertEqual(code, 0, output)
+                self.assertNotIn("chat", output)
+                if not end:
+                    worker.send_signal(signal.SIGINT)
+                _, output = self.finish(worker)
+                self.assertEqual("chat\n" in output, shown, output)
+
+    def test_a_worker_shows_a_failure_the_render_is_not_there_to_hear(self):
+        (self.there / ".config/gstudio/farm.key").write_text(KEY + "\n")
+        worker = Worker("localhost", 1, {"HOME": str(self.there)}, io.StringIO())
+        copy = Path(self.tmp.name) / "copy"
+        copy.mkdir()
+        worker.steps = Steps(copy)
+        channel = mock.Mock()
+        channel.send.side_effect = Lost("gone")
+        job = {
+            "frame": 1,
+            "command": "echo chat; exit 9",
+            "input": "build/frames/a.pending.rib",
+            "output": "renders/a.png",
+            "text": "",
+        }
+        with mock.patch("sys.stderr", io.StringIO()) as stderr:
+            with self.assertRaises(Lost):
+                worker.render(channel, copy, job)
+        self.assertEqual(stderr.getvalue(), "chat\n")
 
     def test_a_worker_refuses_a_step_output_outside_the_project(self):
         (self.there / ".config/gstudio/farm.key").write_text(KEY + "\n")

@@ -1,6 +1,7 @@
 """Render an animation: every frame through the project's render command, then the movie."""
 
 import re
+import signal
 import subprocess
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -11,7 +12,7 @@ from typing import IO, TYPE_CHECKING, TextIO
 
 from gstudio.animation import Animation, Blend, load_animation
 from gstudio.dialect import ShotTemplate, format_number
-from gstudio.errors import GstudioError
+from gstudio.errors import GstudioError, Interrupted
 from gstudio.movie import check_size, encode, png_size
 from gstudio.output import shown_on_failure
 from gstudio.progress import Progress
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 ANIMATION_NAME = re.compile(r"[A-Za-z0-9_-]+")
 MIN_DIGITS = 4
 DEFAULT_JOBS = 2
+INTERRUPTED = (-signal.SIGINT, 128 + signal.SIGINT)
 MAX_JOBS = 4
 
 
@@ -44,7 +46,8 @@ def run_command(root: Path, command: str, frame: int, output: IO[bytes] | None) 
     except OSError as error:
         raise GstudioError(f"frame {frame}: cannot run the render command: {error}") from error
     if done.returncode != 0:
-        raise GstudioError(f"frame {frame}: the render command exited {done.returncode}")
+        failure = Interrupted if done.returncode in INTERRUPTED else GstudioError
+        raise failure(f"frame {frame}: the render command exited {done.returncode}")
 
 
 def holds(path: Path, content: bytes) -> bool:
@@ -242,7 +245,7 @@ def render_frame(root: Path, frame: Frame, steps: Steps) -> float:
     for call in frame.steps:
         steps.make(call, frame.number)
     prepare_frame(root, frame)
-    with shown_on_failure(steps.verbose, GstudioError) as output:
+    with shown_on_failure(steps.verbose) as output:
         run_command(root, frame.command, frame.number, output)
         if not (root / frame.png).exists():
             raise GstudioError(f"frame {frame.number}: the render command wrote no {frame.png}")

@@ -838,8 +838,8 @@ class WaitingTest(StepCase):
         self.assertFalse((self.root / self.call.output).exists())
 
     def test_a_waiter_does_not_run_a_step_that_failed(self):
-        self.first(steps.StepFailed(1, "the pose step exited 2"))
-        with self.assertRaisesRegex(steps.StepFailed, "^frame 1: the pose step exited 2$"):
+        self.first(steps.CommandFailed(1, "the pose step exited 2"))
+        with self.assertRaisesRegex(steps.CommandFailed, "^frame 1: the pose step exited 2$"):
             self.second()
         self.assertFalse((self.root / self.call.output).exists())
 

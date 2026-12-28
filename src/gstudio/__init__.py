@@ -201,8 +201,9 @@ gstudio alone prints its help and the project's animations, each as the command 
 with its length or why it cannot render. gstudio COMMAND --help lists a command's arguments, and
 gstudio --version prints the version.
 
-The command exits 0 on success. On any error it exits 1 with one line on stderr; on a wrong command
-line it prints the usage and what is wrong on stderr and exits 2.
+The command exits 0 on success. On any error it exits 1 with one line on stderr, after whatever a
+failed command printed; on a wrong command line it prints the usage and what is wrong on stderr and
+exits 2.
 """
 
 from gstudio.cli import main

@@ -153,6 +153,15 @@ class FarmTest(FarmCase):
                 if "exit" in there:
                     self.assertRegex(output, r"chat\ngstudio: frame \d: .* exited 9\n$")
 
+    def test_verbose_shows_the_commands_of_a_farm_render_here(self):
+        self.project(here="echo chat")
+        for args, times in (((), 0), (("-v",), FRAMES)):
+            with self.subTest(args=args):
+                self.run_gstudio("clean", "spin")
+                render = self.start(self.here, "render", *args, "--farm", "spin")
+                code, output = self.finish(render)
+                self.assertEqual((code, output.count("chat\n")), (0, times), output)
+
     def test_a_killed_workers_frame_renders_here(self):
         hold = f"until grep -q there {self.log}; do sleep 0.05; done"
         self.project(there="sleep 60", here=f"[ {{frame}} = 1 ] || {{{{ {hold}; }}}}")

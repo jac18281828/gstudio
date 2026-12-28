@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import IO
 
 from gstudio.bundle import digest, files_at, inside
-from gstudio.errors import GstudioError
+from gstudio.errors import GstudioError, Interrupted
 from gstudio.output import shown_on_failure
 from gstudio.project import Parts, Placeholder, Step, expand, quoted
 
@@ -51,7 +51,7 @@ class StepCall:
         return cls(message["name"], tuple(message["run"]), output)
 
 
-class StepFailed(GstudioError):
+class CommandFailed(GstudioError):
     def __init__(self, frame: int, why: str):
         super().__init__(f"frame {frame}: {why}")
         self.frame, self.why = frame, why
@@ -131,7 +131,7 @@ class Steps:
         self.verbose = verbose
         self.changed = threading.Condition()
         self.running: set[str] = set()
-        self.failed: dict[str, StepFailed] = {}
+        self.failed: dict[str, CommandFailed] = {}
         self.halted = threading.Event()
 
     @contextmanager
@@ -157,18 +157,18 @@ class Steps:
             waiting()
             with self.changed:
                 if self.halted.is_set():
-                    raise GstudioError("interrupted")
+                    raise Interrupted("interrupted")
                 if call.output not in self.running:
                     if (self.root / call.output).exists():
                         return
                     if failure := self.failed.get(call.output):
-                        raise StepFailed(failure.frame, failure.why)
+                        raise CommandFailed(failure.frame, failure.why)
                     self.running.add(call.output)
                     break
                 self.changed.wait(POLL)
         try:
             self.build(call, frame, run or self.shell)
-        except StepFailed as error:
+        except CommandFailed as error:
             with self.changed:
                 self.failed[call.output] = error
             raise
@@ -182,21 +182,21 @@ class Steps:
         partial = partial_of(call.output)
         try:
             final.parent.mkdir(parents=True, exist_ok=True)
-            with shown_on_failure(self.verbose, StepFailed) as output:
+            with shown_on_failure(self.verbose) as output:
                 code = run(shlex.quote(partial).join(call.run), output)
                 if self.halted.is_set():
-                    raise GstudioError("interrupted")
+                    raise Interrupted("interrupted")
                 if code != 0:
-                    raise StepFailed(frame, f"the {call.name} step exited {code}")
+                    raise CommandFailed(frame, f"the {call.name} step exited {code}")
                 if not (self.root / partial).exists():
-                    raise StepFailed(frame, f"the {call.name} step wrote no {call.output}")
+                    raise CommandFailed(frame, f"the {call.name} step wrote no {call.output}")
             try:
                 os.replace(self.root / partial, final)
             except OSError:
                 if not final.exists():
                     raise
         except OSError as error:
-            raise StepFailed(frame, f"the {call.name} step failed: {error}") from error
+            raise CommandFailed(frame, f"the {call.name} step failed: {error}") from error
         finally:
             with suppress(OSError):
                 discard(self.root / partial)

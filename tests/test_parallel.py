@@ -116,6 +116,32 @@ class ParallelTest(ProjectCase):
         records = sorted(path.name for path in (self.root / "build/frames").glob("*.cmd"))
         self.assertEqual(records, ["spin_f0001.cmd"])
 
+    def test_an_interrupted_render_shows_nothing_its_commands_printed(self):
+        ready = shlex.quote(str(self.tools / "ready"))
+        hang = f"echo chat; touch {ready}{{frame}}; exec sleep 30"
+        self.write_project(render=f"{self.command}; [ {{frame}} = 1 ] || {{{{ {hang}; }}}}")
+        self.write_anim()
+        process = subprocess.Popen(
+            [sys.executable, "-I", "-c", "import gstudio; gstudio.main()", "render", "spin"],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        )
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        deadline = time.monotonic() + 20
+        while not all((self.tools / f"ready{number}").exists() for number in (2, 3)):
+            self.assertLess(time.monotonic(), deadline, "frames 2 and 3 never started")
+            time.sleep(0.05)
+        os.killpg(process.pid, signal.SIGINT)
+        output, _ = process.communicate(timeout=20)
+        self.assertIn("KeyboardInterrupt", output)
+        self.assertNotIn("chat\n", output)
+
 
 if __name__ == "__main__":
     unittest.main()
