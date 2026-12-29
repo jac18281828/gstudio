@@ -255,7 +255,7 @@ class CommandTest(ProjectCase):
             self.assertRegex(
                 line,
                 rf"^frame {number}  {number}/{FRAMES} done  \d+\.\d s  elapsed \d+:\d\d"
-                r"  left \d+:\d\d  ETA \w{3} \d\d:\d\d$",
+                r"  left \d+:\d\d$",
             )
         self.assertIn("left 0:00", lines[FRAMES])
         self.assertEqual(lines[FRAMES + 1], f"spin: {FRAMES} frames, {FRAMES} rendered, 0 skipped")

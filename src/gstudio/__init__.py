@@ -66,7 +66,7 @@ any order, and with -v their commands' output interleaves. A command must not sh
 between frames; -j 1 renders one at a time. A failed frame starts no more; those already rendering
 finish and are kept. render first prints how many frames it has to render; each rendered frame then
 prints its number, how many frames are done, the seconds it took, the time elapsed, the time left
-and the time the last frame should finish.
+and, while a minute or more is left, the time the last frame should finish.
 After every frame exists render writes renders/NAME/NAME_vNNN.mp4, the next free version, H.264 in
 yuv420p at the animation's frame rate, from exactly the N frames of the animation. A movie is
 never overwritten. Each frame is composited over opaque black honouring straight alpha, and the

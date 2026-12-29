@@ -381,8 +381,9 @@ frame 374  374/480 done  2.7 s  elapsed 0:03  left 2:23  ETA Fri 14:32
 ```
 
 `left` and `ETA` average the frames rendered in this run over the frames still to render, shared
-among the frames rendering at once. The run ends with `<name>: N frames, R rendered, S skipped`,
-`encoding N frames`, the movie's path and, with `--loop`, the loop's.
+among the frames rendering at once. `ETA` appears only while a minute or more is left. The run
+ends with `<name>: N frames, R rendered, S skipped`, `encoding N frames`, the movie's path and, with
+`--loop`, the loop's.
 
 What the render command and the steps print stays hidden while they succeed, warnings included.
 When one fails, everything it printed goes to stderr before gstudio's error. `gstudio render -v`,

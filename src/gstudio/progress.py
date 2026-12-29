@@ -1,5 +1,7 @@
 """Report each rendered frame with the time it took and when the last frame should finish.
 
+The finishing time appears only while a minute or more is left.
+
 usage: Progress(frames, stale, jobs, out).report(frame, seconds)
 """
 
@@ -28,11 +30,12 @@ class Progress:
         mean = sum(self.durations) / len(self.durations)
         left = mean * remaining / max(1, min(self.jobs, remaining))
         done = self.frames - remaining
-        eta = time.strftime("%a %H:%M", time.localtime(time.time() + left))
+        finish = time.localtime(time.time() + left)
+        eta = time.strftime("  ETA %a %H:%M", finish) if round(left) >= 60 else ""
         print(
             f"frame {frame}  {done}/{self.frames} done  {seconds:.1f} s"
             f"  elapsed {duration(time.monotonic() - self.started)}"
-            f"  left {duration(left)}  ETA {eta}",
+            f"  left {duration(left)}{eta}",
             file=self.out,
             flush=True,
         )
